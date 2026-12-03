@@ -48,6 +48,7 @@ import com.chandan.pulsetube.ui.components.InAppLoginWebView
 import com.chandan.pulsetube.ui.components.LoginPromptSheet
 import com.chandan.pulsetube.ui.components.PrivacyPolicySheet
 import com.chandan.pulsetube.ui.components.QualityPickerSheet
+import com.chandan.pulsetube.ui.components.SavedAlbumViewerDialog
 import com.chandan.pulsetube.ui.screens.DownloadsQueueScreen
 import com.chandan.pulsetube.ui.screens.HomeSearchScreen
 import com.chandan.pulsetube.ui.screens.SettingsAccountsScreen
@@ -188,9 +189,20 @@ class MainActivity : ComponentActivity() {
                             initialMode = uiState.preferredSheetMode,
                             defaultEmbedCover = settings.autoEmbedThumbnails,
                             onDismiss = viewModel::dismissPreviewSheet,
-                            onConfirmDownload = { mode, vFmt, aCodec, aBr, embed, plIdx ->
-                                viewModel.startDownload(preview, mode, vFmt, aCodec, aBr, embed, plIdx)
+                            onConfirmDownload = { mode, vFmt, aCodec, aBr, embed, plIdx, cIdx ->
+                                viewModel.startDownload(preview, mode, vFmt, aCodec, aBr, embed, plIdx, cIdx)
                             }
+                        )
+                    }
+
+                    // Multi-Photo / Mixed Video+Photo Saved Album Viewer
+                    val albumRecord = uiState.activeAlbumRecord
+                    if (albumRecord != null) {
+                        SavedAlbumViewerDialog(
+                            record = albumRecord,
+                            onOpenItem = viewModel::openSavedMediaItem,
+                            onShareAll = { viewModel.shareCompleted(albumRecord) },
+                            onDismiss = viewModel::dismissAlbumViewer
                         )
                     }
 

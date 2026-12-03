@@ -29,22 +29,29 @@ object NativeFfmpegRunner {
         audioFile: File,
         outputMp4: File
     ) {
-        // Use fast zero-reencode stream copy when compatible; fallback to AAC audio transcode if needed (e.g. Opus in MP4)
+        val startMs = System.currentTimeMillis()
+        // Zero-reencode stream copy (with -strict -2 for Opus in MP4); completes in ~0.5-1.5s
         val fastArgs = listOf(
             "-y",
+            "-threads", "4",
             "-i", videoFile.absolutePath,
             "-i", audioFile.absolutePath,
             "-c:v", "copy",
             "-c:a", "copy",
+            "-strict", "-2",
             "-movflags", "+faststart",
             outputMp4.absolutePath
         )
         val exit1 = runProcess(buildFfmpegCommand(context, fastArgs))
-        if (exit1 == 0 && outputMp4.exists() && outputMp4.length() > 0L) return
+        if (exit1 == 0 && outputMp4.exists() && outputMp4.length() > 0L) {
+            Log.i("NativeFfmpegRunner", "Fast copy mux finished in ${System.currentTimeMillis() - startMs}ms")
+            return
+        }
 
         outputMp4.delete()
         val compatArgs = listOf(
             "-y",
+            "-threads", "4",
             "-i", videoFile.absolutePath,
             "-i", audioFile.absolutePath,
             "-c:v", "copy",
@@ -57,6 +64,7 @@ object NativeFfmpegRunner {
         if (exit2 != 0 || !outputMp4.exists() || outputMp4.length() <= 0L) {
             throw IllegalStateException("FFmpeg merge failed (exit=$exit2)")
         }
+        Log.i("NativeFfmpegRunner", "Compat AAC mux finished in ${System.currentTimeMillis() - startMs}ms")
     }
 
     fun convertAudio(
@@ -67,7 +75,8 @@ object NativeFfmpegRunner {
         codec: AudioCodecFormat,
         bitrateKbps: Int
     ) {
-        val args = mutableListOf("-y", "-i", inputAudio.absolutePath)
+        val startMs = System.currentTimeMillis()
+        val args = mutableListOf("-y", "-threads", "4", "-i", inputAudio.absolutePath)
         val useCover = coverImage != null && coverImage.exists() && codec != AudioCodecFormat.WAV
         if (useCover) {
             args += listOf("-i", coverImage!!.absolutePath)
@@ -96,6 +105,7 @@ object NativeFfmpegRunner {
         if (exit != 0 || !outputFile.exists() || outputFile.length() <= 0L) {
             throw IllegalStateException("FFmpeg audio conversion failed (exit=$exit)")
         }
+        Log.i("NativeFfmpegRunner", "Audio conversion (${codec.label}) finished in ${System.currentTimeMillis() - startMs}ms")
     }
 
     private fun runProcess(pb: ProcessBuilder): Int {

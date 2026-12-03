@@ -30,6 +30,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -63,8 +65,13 @@ class MediaExtractor(
     }
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        })
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -473,25 +480,57 @@ class MediaExtractor(
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val html = resp.body?.string().orEmpty()
-                val videoMatches = Regex("\"video_url\":\"(https:[^\"]+)\"").findAll(html)
-                    .map { it.groupValues[1].replace("\\u0026", "&").replace("\\/", "/") }
-                    .distinct()
-                    .toList()
-                val imgMatches = Regex("\"display_url\":\"(https:[^\"]+)\"").findAll(html)
-                    .map { it.groupValues[1].replace("\\u0026", "&").replace("\\/", "/") }
-                    .distinct()
-                    .toList()
-
+                val rawHtml = html
+                // Parse mixed IG sidecar slides cleanly: find GraphVideo nodes vs GraphImage nodes, avoiding duplicating a video's cover thumbnail as a photo
                 val items = mutableListOf<CarouselItem>()
-                videoMatches.forEach { vUrl ->
-                    if (MediaUrlValidator.isSafeExternalUrl(vUrl)) {
-                        items += CarouselItem(items.size, vUrl, isVideo = true, thumbnailUrl = imgMatches.firstOrNull())
+                val videoCoverUrls = mutableSetOf<String>()
+
+                val nodeRegex = Regex("\"__typename\":\"(GraphVideo|GraphImage)\"[\\s\\S]{0,2000}?\"display_url\":\"(https:[^\"]+)\"(?:[\\s\\S]{0,1200}?\"video_url\":\"(https:[^\"]+)\")?")
+                nodeRegex.findAll(rawHtml).forEach { match ->
+                    val type = match.groupValues[1]
+                    val dispUrl = match.groupValues[2].replace("\\u0026", "&").replace("\\/", "/")
+                    val vidUrl = match.groupValues.getOrNull(3).orEmpty().replace("\\u0026", "&").replace("\\/", "/")
+                    if (type == "GraphVideo" && vidUrl.isNotBlank() && MediaUrlValidator.isSafeExternalUrl(vidUrl)) {
+                        videoCoverUrls += dispUrl
+                        val thumb = dispUrl.takeIf { MediaUrlValidator.isSafeExternalUrl(it) }
+                        if (items.none { it.url == vidUrl }) {
+                            items += CarouselItem(items.size, vidUrl, isVideo = true, thumbnailUrl = thumb)
+                        }
+                    } else if (type == "GraphImage" && MediaUrlValidator.isSafeExternalUrl(dispUrl)) {
+                        if (dispUrl !in videoCoverUrls && items.none { it.url == dispUrl }) {
+                            items += CarouselItem(items.size, dispUrl, isVideo = false, thumbnailUrl = dispUrl)
+                        }
                     }
                 }
+
+                // Fallback regex scan if IG changed typename layout, still merging videos + standalone photos
                 if (items.isEmpty()) {
-                    imgMatches.forEach { iUrl ->
-                        if (MediaUrlValidator.isSafeExternalUrl(iUrl)) {
-                            items += CarouselItem(items.size, iUrl, isVideo = false, thumbnailUrl = iUrl)
+                    val videoMatches = Regex("\"video_url\":\"(https:[^\"]+)\"").findAll(rawHtml)
+                        .map { it.groupValues[1].replace("\\u0026", "&").replace("\\/", "/") }
+                        .distinct()
+                        .toList()
+                    val imgMatches = Regex("\"display_url\":\"(https:[^\"]+)\"").findAll(rawHtml)
+                        .map { it.groupValues[1].replace("\\u0026", "&").replace("\\/", "/") }
+                        .distinct()
+                        .toList()
+
+                    videoMatches.forEach { vUrl ->
+                        if (MediaUrlValidator.isSafeExternalUrl(vUrl)) {
+                            items += CarouselItem(items.size, vUrl, isVideo = true, thumbnailUrl = imgMatches.firstOrNull())
+                        }
+                    }
+                    // If single video + matching cover, don't duplicate thumbnail; only include extra distinct photos when multiple photos exist or no videos exist
+                    if (videoMatches.isEmpty()) {
+                        imgMatches.forEach { iUrl ->
+                            if (MediaUrlValidator.isSafeExternalUrl(iUrl)) {
+                                items += CarouselItem(items.size, iUrl, isVideo = false, thumbnailUrl = iUrl)
+                            }
+                        }
+                    } else if (imgMatches.size > videoMatches.size) {
+                        imgMatches.drop(videoMatches.size).forEach { iUrl ->
+                            if (MediaUrlValidator.isSafeExternalUrl(iUrl)) {
+                                items += CarouselItem(items.size, iUrl, isVideo = false, thumbnailUrl = iUrl)
+                            }
                         }
                     }
                 }
@@ -507,7 +546,7 @@ class MediaExtractor(
                     uploader = "Instagram",
                     durationSeconds = 0L,
                     durationText = if (items.size > 1) "${items.size} items" else "HD",
-                    thumbnailUrl = imgMatches.firstOrNull() ?: items.firstOrNull()?.thumbnailUrl,
+                    thumbnailUrl = items.firstOrNull()?.thumbnailUrl,
                     videoFormats = if (hasVideo) listOf(
                         VideoFormatOption(
                             resolution = "original",

@@ -34,6 +34,9 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -598,11 +601,19 @@ private fun CompletedDownloadCard(
             }
 
             if (!inMultiSelect) {
+                val primaryIcon = when {
+                    item.savedItems.size > 1 ||
+                        item.formatLabel.equals("Album", true) ||
+                        item.formatLabel.equals("Mixed", true) -> Icons.Rounded.PhotoLibrary
+                    item.formatLabel.equals("Photo", true) -> Icons.Rounded.Image
+                    item.formatLabel.uppercase() in setOf("MP3", "M4A", "WAV") -> Icons.Rounded.MusicNote
+                    else -> Icons.Rounded.PlayArrow
+                }
                 PressScaleBox(onClick = onPlay) {
                     Surface(shape = CircleShape, color = PulseColors.Primary.copy(alpha = 0.18f)) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play",
+                            imageVector = primaryIcon,
+                            contentDescription = if (item.savedItems.size > 1) "View Album" else "Open",
                             tint = PulseColors.Primary,
                             modifier = Modifier.padding(8.dp).size(18.dp)
                         )

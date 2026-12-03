@@ -44,10 +44,19 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import com.chandan.pulsetube.core.model.DownloadRecord
+import com.chandan.pulsetube.core.model.SavedMediaItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -708,6 +717,174 @@ private fun PrivacyPointCard(title: String, body: String) {
                 fontSize = 12.sp,
                 lineHeight = 17.sp
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SavedAlbumViewerDialog(
+    record: DownloadRecord,
+    onOpenItem: (SavedMediaItem) -> Unit,
+    onShareAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val items = record.savedItems
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PulseColors.SurfaceLow,
+        contentColor = PulseColors.OnSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = PulseColors.PrimaryContainer,
+                        border = BorderStroke(1.dp, PulseColors.Primary.copy(alpha = 0.45f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            tint = PulseColors.OnPrimaryContainer,
+                            modifier = Modifier.padding(10.dp).size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = record.title,
+                            color = PulseColors.OnSurface,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${items.size} saved files • ${record.savedFolderLabel}",
+                            color = PulseColors.Secondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            items.forEachIndexed { idx, mediaItem ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onOpenItem(mediaItem) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = PulseColors.SurfaceCard,
+                    border = BorderStroke(1.dp, PulseColors.OutlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(PulseColors.SurfaceHigh)
+                        ) {
+                            AsyncImage(
+                                model = android.net.Uri.parse(mediaItem.uri),
+                                contentDescription = mediaItem.label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize()
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mediaItem.label.ifBlank { "Media #${idx + 1}" },
+                                color = PulseColors.OnSurface,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (mediaItem.isVideo) PulseColors.PrimaryContainer else PulseColors.SecondaryContainer
+                            ) {
+                                Text(
+                                    text = if (mediaItem.isVideo) "Video • Movies/PulseTube" else "Photo • Pictures/PulseTube",
+                                    color = if (mediaItem.isVideo) PulseColors.OnPrimaryContainer else PulseColors.OnSecondaryContainer,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        PressScaleBox(onClick = { onOpenItem(mediaItem) }) {
+                            Surface(
+                                shape = CircleShape,
+                                color = PulseColors.Primary.copy(alpha = 0.18f)
+                            ) {
+                                Icon(
+                                    imageVector = if (mediaItem.isVideo) Icons.Rounded.PlayArrow else Icons.Rounded.Image,
+                                    contentDescription = "Open",
+                                    tint = PulseColors.Primary,
+                                    modifier = Modifier.padding(9.dp).size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onShareAll,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, PulseColors.Secondary.copy(alpha = 0.5f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        tint = PulseColors.Secondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share All (${items.size})", color = PulseColors.Secondary, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PulseColors.Primary)
+                ) {
+                    Text("Done", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

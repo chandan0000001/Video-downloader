@@ -14,6 +14,7 @@ import com.chandan.pulsetube.core.model.MediaPlatform
 import com.chandan.pulsetube.core.model.MediaPreview
 import com.chandan.pulsetube.core.model.PendingDownloadRequest
 import com.chandan.pulsetube.core.model.RestrictionNotice
+import com.chandan.pulsetube.core.model.SavedMediaItem
 import com.chandan.pulsetube.core.model.SearchResultItem
 import com.chandan.pulsetube.core.model.VideoFormatOption
 import com.chandan.pulsetube.core.storage.MediaStoreSaver
@@ -63,6 +64,7 @@ data class PulseUiState(
     val blockedNotice: RestrictionNotice? = null,
     val webViewLoginPlatform: MediaPlatform? = null,
     val showPrivacyPolicy: Boolean = false,
+    val activeAlbumRecord: DownloadRecord? = null,
     val isUpdatingYtDlp: Boolean = false,
     val bannerMessage: String? = null
 )
@@ -425,7 +427,8 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
         audioCodec: AudioCodecFormat,
         audioBitrate: Int,
         embedCoverArt: Boolean,
-        selectedPlaylistIndices: Set<Int>
+        selectedPlaylistIndices: Set<Int>,
+        selectedCarouselIndices: Set<Int> = emptySet()
     ) {
         val req = PendingDownloadRequest(
             preview = preview,
@@ -434,7 +437,8 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
             selectedAudioCodec = audioCodec,
             selectedAudioBitrate = audioBitrate,
             embedCoverArt = embedCoverArt,
-            selectedPlaylistIndices = selectedPlaylistIndices
+            selectedPlaylistIndices = selectedPlaylistIndices,
+            selectedCarouselIndices = selectedCarouselIndices
         )
         app.downloadController.enqueueDownload(req)
         _uiState.update {
@@ -476,12 +480,18 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun playCompleted(record: DownloadRecord) {
-        val uri = record.savedUriString ?: return
-        val mime = when {
+        val items = record.savedItems
+        if (items.size > 1) {
+            _uiState.update { it.copy(activeAlbumRecord = record) }
+            return
+        }
+        val first = items.firstOrNull()
+        val uri = first?.uri ?: record.savedUriString ?: return
+        val mime = first?.mimeType ?: when {
             record.formatLabel.equals("MP3", true) -> "audio/mpeg"
             record.formatLabel.equals("M4A", true) -> "audio/mp4"
             record.formatLabel.equals("WAV", true) -> "audio/wav"
-            record.formatLabel.equals("Photo", true) -> "image/*"
+            record.formatLabel.equals("Photo", true) || record.formatLabel.equals("Album", true) -> "image/*"
             else -> "video/*"
         }
         val err = MediaStoreSaver.openMedia(app, uri, mime)
@@ -490,13 +500,35 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun dismissAlbumViewer() {
+        _uiState.update { it.copy(activeAlbumRecord = null) }
+    }
+
+    fun openSavedMediaItem(item: SavedMediaItem) {
+        val err = MediaStoreSaver.openMedia(app, item.uri, item.mimeType)
+        if (err != null) {
+            _uiState.update { it.copy(bannerMessage = err) }
+        }
+    }
+
     fun shareCompleted(record: DownloadRecord) {
-        val uri = record.savedUriString ?: return
-        val mime = when {
+        val items = record.savedItems
+        if (items.size > 1) {
+            MediaStoreSaver.shareMultipleMedia(
+                context = app,
+                uriStrings = items.map { it.uri },
+                hasVideo = items.any { it.isVideo },
+                hasImage = items.any { !it.isVideo },
+                title = record.title
+            )
+            return
+        }
+        val uri = items.firstOrNull()?.uri ?: record.savedUriString ?: return
+        val mime = items.firstOrNull()?.mimeType ?: when {
             record.formatLabel.equals("MP3", true) -> "audio/mpeg"
             record.formatLabel.equals("M4A", true) -> "audio/mp4"
             record.formatLabel.equals("WAV", true) -> "audio/wav"
-            record.formatLabel.equals("Photo", true) -> "image/*"
+            record.formatLabel.equals("Photo", true) || record.formatLabel.equals("Album", true) -> "image/*"
             else -> "video/mp4"
         }
         MediaStoreSaver.shareMedia(app, uri, mime, record.title)

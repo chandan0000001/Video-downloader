@@ -82,7 +82,8 @@ fun QualityPickerSheet(
         audioCodec: AudioCodecFormat,
         audioBitrate: Int,
         embedCoverArt: Boolean,
-        selectedPlaylistIndices: Set<Int>
+        selectedPlaylistIndices: Set<Int>,
+        selectedCarouselIndices: Set<Int>
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -100,7 +101,15 @@ fun QualityPickerSheet(
     var selectedPlaylistIndices by remember(preview.canonicalUrl) {
         mutableStateOf(preview.playlistEntries.take(5).map { it.index }.toSet())
     }
+    var selectedCarouselIndices by remember(preview.canonicalUrl) {
+        mutableStateOf(preview.carouselItems.map { it.index }.toSet())
+    }
 
+    val selectedCarousel = remember(preview.carouselItems, selectedCarouselIndices) {
+        preview.carouselItems.filter { it.index in selectedCarouselIndices }
+    }
+    val hasMultipleCarousel = preview.carouselItems.size > 1
+    val isMixedCarousel = preview.carouselItems.any { it.isVideo } && preview.carouselItems.any { !it.isVideo }
     val isPhotoOnly = preview.videoFormats.isEmpty() && preview.carouselItems.isNotEmpty() &&
         preview.carouselItems.all { !it.isVideo }
 
@@ -193,7 +202,7 @@ fun QualityPickerSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (isPhotoOnly) {
+            if (isPhotoOnly && !hasMultipleCarousel) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -202,17 +211,158 @@ fun QualityPickerSheet(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "Original HD Photo(s) Ready",
+                            text = "Original HD Photo Ready",
                             color = PulseColors.OnSurface,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${preview.carouselItems.size} original-resolution image(s) will be saved directly to Pictures/PulseTube.",
+                            text = "Saved directly in original resolution to Pictures/PulseTube.",
                             color = PulseColors.OnSurfaceVariant,
                             fontSize = 12.sp
                         )
+                    }
+                }
+            } else if (hasMultipleCarousel && (selectedMode == MediaMode.VIDEO || isPhotoOnly)) {
+                val vidCount = selectedCarousel.count { it.isVideo }
+                val imgCount = selectedCarousel.count { !it.isVideo }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = PulseColors.SurfaceCard,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isMixedCarousel) PulseColors.Primary.copy(alpha = 0.5f) else PulseColors.Secondary.copy(alpha = 0.4f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (isMixedCarousel) "Mixed Media Carousel" else "Multi-Item Post (${preview.carouselItems.size})",
+                                    color = PulseColors.OnSurface,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (vidCount > 0) append("$vidCount Video -> Movies")
+                                        if (vidCount > 0 && imgCount > 0) append(" • ")
+                                        if (imgCount > 0) append("$imgCount Photo -> Pictures")
+                                        if (vidCount == 0 && imgCount == 0) append("Select at least 1 slide")
+                                    },
+                                    color = PulseColors.Secondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                text = if (selectedCarouselIndices.size == preview.carouselItems.size) "Clear" else "Select All",
+                                color = PulseColors.Primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    selectedCarouselIndices = if (selectedCarouselIndices.size == preview.carouselItems.size) {
+                                        emptySet()
+                                    } else {
+                                        preview.carouselItems.map { it.index }.toSet()
+                                    }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        preview.carouselItems.forEach { cItem ->
+                            val checked = cItem.index in selectedCarouselIndices
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (checked) PulseColors.Primary.copy(alpha = 0.12f) else PulseColors.SurfaceLow)
+                                    .clickable {
+                                        selectedCarouselIndices = if (checked) {
+                                            selectedCarouselIndices - cItem.index
+                                        } else {
+                                            selectedCarouselIndices + cItem.index
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selectedCarouselIndices = if (checked) {
+                                            selectedCarouselIndices - cItem.index
+                                        } else {
+                                            selectedCarouselIndices + cItem.index
+                                        }
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = PulseColors.Primary)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(PulseColors.SurfaceHigh)
+                                ) {
+                                    val thumb = cItem.thumbnailUrl ?: if (!cItem.isVideo) cItem.url else null
+                                    if (!thumb.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = thumb,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.matchParentSize()
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (cItem.isVideo) "Video Slide #${cItem.index + 1}" else "Photo Slide #${cItem.index + 1}",
+                                        color = PulseColors.OnSurface,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (cItem.isVideo) "Saves to Movies/PulseTube (MP4)" else "Saves to Pictures/PulseTube (HD)",
+                                        color = PulseColors.OnSurfaceVariant,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (cItem.isVideo) PulseColors.PrimaryContainer else PulseColors.SecondaryContainer
+                                ) {
+                                    Text(
+                                        text = if (cItem.isVideo) "VIDEO" else "PHOTO",
+                                        color = if (cItem.isVideo) PulseColors.OnPrimaryContainer else PulseColors.OnSecondaryContainer,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (preview.videoFormats.isNotEmpty() && preview.audioBitrates.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Extract Audio Only (MP3 / M4A) instead ->",
+                                color = PulseColors.Secondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clickable { selectedMode = MediaMode.AUDIO }
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             } else {
@@ -581,6 +731,9 @@ fun QualityPickerSheet(
             // Primary Gradient CTA Button
             PressScaleBox(
                 onClick = {
+                    if (hasMultipleCarousel && selectedCarouselIndices.isEmpty() && selectedMode == MediaMode.VIDEO) {
+                        return@PressScaleBox
+                    }
                     val effectiveMode = if (isPhotoOnly) MediaMode.VIDEO else selectedMode
                     onConfirmDownload(
                         effectiveMode,
@@ -588,7 +741,8 @@ fun QualityPickerSheet(
                         selectedCodec,
                         selectedBitrate,
                         embedCover,
-                        selectedPlaylistIndices
+                        selectedPlaylistIndices,
+                        selectedCarouselIndices
                     )
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -615,7 +769,11 @@ fun QualityPickerSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (preview.isPlaylist) "Queue Selected (${selectedPlaylistIndices.size}) to Device" else "Download to Device",
+                            text = when {
+                                preview.isPlaylist -> "Queue Selected (${selectedPlaylistIndices.size}) to Device"
+                                hasMultipleCarousel && selectedMode == MediaMode.VIDEO -> "Download Selected (${selectedCarouselIndices.size}) to Device"
+                                else -> "Download to Device"
+                            },
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold

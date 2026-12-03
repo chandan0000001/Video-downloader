@@ -182,4 +182,38 @@ object MediaStoreSaver {
             true
         }.getOrDefault(false)
     }
+
+    fun shareMultipleMedia(
+        context: Context,
+        uriStrings: List<String>,
+        hasVideo: Boolean,
+        hasImage: Boolean,
+        title: String
+    ): Boolean {
+        if (uriStrings.isEmpty()) return false
+        if (uriStrings.size == 1) {
+            val mime = if (hasVideo) "video/mp4" else "image/*"
+            return shareMedia(context, uriStrings.first(), mime, title)
+        }
+        val uris = ArrayList<Uri>(uriStrings.map { Uri.parse(it) })
+        val mime = when {
+            hasVideo && hasImage -> "*/*"
+            hasVideo -> "video/*"
+            else -> "image/*"
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = mime
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_TEXT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Share ${uris.size} items via").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return runCatching {
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
 }

@@ -1,6 +1,7 @@
 package com.chandan.pulsetube.core.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 enum class MediaPlatform(val displayName: String, val domainHint: String) {
     YOUTUBE("YouTube", "youtube.com"),
@@ -122,6 +123,16 @@ data class SearchResultItem(
 )
 
 @Serializable
+data class SavedMediaItem(
+    val uri: String,
+    val mimeType: String,
+    val label: String,
+    val isVideo: Boolean
+)
+
+private val recordJson = Json { ignoreUnknownKeys = true }
+
+@Serializable
 data class DownloadRecord(
     val id: String,
     val url: String,
@@ -141,13 +152,34 @@ data class DownloadRecord(
     val savedUriString: String? = null,
     val localTempPath: String? = null,
     val errorMessage: String? = null,
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val savedMediaJson: String? = null
 ) {
     val stage: DownloadStage
         get() = runCatching { DownloadStage.valueOf(stageName) }.getOrDefault(DownloadStage.QUEUED)
 
     val platform: MediaPlatform
         get() = runCatching { MediaPlatform.valueOf(platformName) }.getOrDefault(MediaPlatform.YOUTUBE)
+
+    val savedItems: List<SavedMediaItem>
+        get() {
+            val rawJson = savedMediaJson
+            val parsed = if (!rawJson.isNullOrBlank()) {
+                runCatching { recordJson.decodeFromString<List<SavedMediaItem>>(rawJson) }.getOrNull()
+            } else null
+            if (!parsed.isNullOrEmpty()) return parsed
+            val fallbackUri = savedUriString ?: return emptyList()
+            val isImg = formatLabel.equals("Photo", true) || formatLabel.equals("Album", true)
+            val isAudio = formatLabel.uppercase() in setOf("MP3", "M4A", "WAV")
+            val mime = when {
+                formatLabel.equals("MP3", true) -> "audio/mpeg"
+                formatLabel.equals("M4A", true) -> "audio/mp4"
+                formatLabel.equals("WAV", true) -> "audio/wav"
+                isImg -> "image/*"
+                else -> "video/*"
+            }
+            return listOf(SavedMediaItem(uri = fallbackUri, mimeType = mime, label = title, isVideo = !isImg && !isAudio))
+        }
 }
 
 data class CookieAccountStatus(
@@ -182,5 +214,6 @@ data class PendingDownloadRequest(
     val selectedAudioCodec: AudioCodecFormat,
     val selectedAudioBitrate: Int,
     val embedCoverArt: Boolean,
-    val selectedPlaylistIndices: Set<Int> = emptySet()
+    val selectedPlaylistIndices: Set<Int> = emptySet(),
+    val selectedCarouselIndices: Set<Int> = emptySet()
 )

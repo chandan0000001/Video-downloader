@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class PulseDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "pulsetube.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "pulsetube.db", null, 2) {
 
     private val _downloads = MutableStateFlow<List<DownloadRecord>>(emptyList())
     val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
@@ -46,7 +46,8 @@ class PulseDatabase(context: Context) :
                 saved_uri_string TEXT,
                 local_temp_path TEXT,
                 error_message TEXT,
-                created_at_millis INTEGER NOT NULL
+                created_at_millis INTEGER NOT NULL,
+                saved_media_json TEXT
             )
             """.trimIndent()
         )
@@ -66,7 +67,13 @@ class PulseDatabase(context: Context) :
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            runCatching {
+                db.execSQL("ALTER TABLE download_records ADD COLUMN saved_media_json TEXT")
+            }
+        }
+    }
 
     @Synchronized
     fun upsertDownload(record: DownloadRecord) {
@@ -90,6 +97,7 @@ class PulseDatabase(context: Context) :
             put("local_temp_path", record.localTempPath)
             put("error_message", record.errorMessage)
             put("created_at_millis", record.createdAtMillis)
+            put("saved_media_json", record.savedMediaJson)
         }
         writableDatabase.insertWithOnConflict("download_records", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         _downloads.value = queryDownloads()
@@ -178,6 +186,7 @@ class PulseDatabase(context: Context) :
             null
         ).use { c ->
             while (c.moveToNext()) {
+                val mediaJsonIdx = c.getColumnIndex("saved_media_json")
                 list += DownloadRecord(
                     id = c.getString(c.getColumnIndexOrThrow("id")),
                     url = c.getString(c.getColumnIndexOrThrow("url")),
@@ -197,7 +206,8 @@ class PulseDatabase(context: Context) :
                     savedUriString = c.getString(c.getColumnIndexOrThrow("saved_uri_string")),
                     localTempPath = c.getString(c.getColumnIndexOrThrow("local_temp_path")),
                     errorMessage = c.getString(c.getColumnIndexOrThrow("error_message")),
-                    createdAtMillis = c.getLong(c.getColumnIndexOrThrow("created_at_millis"))
+                    createdAtMillis = c.getLong(c.getColumnIndexOrThrow("created_at_millis")),
+                    savedMediaJson = if (mediaJsonIdx >= 0) c.getString(mediaJsonIdx) else null
                 )
             }
         }
