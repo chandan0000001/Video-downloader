@@ -1,0 +1,354 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PulseFetch — Home &amp; Search Hub</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0D12',
+        'surface-container-low': '#11141C',
+        'surface-container': '#151923',
+        'surface-container-high': '#1E2433',
+        'surface-container-highest': '#282F42',
+        'on-surface': '#F0F0F8',
+        'on-surface-variant': '#AAABB2',
+        'outline': '#5D5E64',
+        'outline-variant': '#2E3036',
+        'primary': '#7C5CFF',
+        'on-primary': '#0C0C0C',
+        'primary-container': '#31009A',
+        'on-primary-container': '#E6DEFF',
+        'secondary': '#22D3EE',
+        'on-secondary': '#001F25',
+        'secondary-container': '#00363E',
+        'on-secondary-container': '#A2EEFF',
+        'electric-violet': '#7C5CFF',
+        'cyan-accent': '#22D3EE',
+        'accent-magenta': '#EC4899',
+        'accent-amber': '#F59E0B',
+        'success': '#22C55E',
+        'on-success': '#052E16',
+        'success-container': '#0E2A1B',
+        'on-success-container': '#86EFAC',
+        'error': '#FF5449',
+        'on-error': '#410002',
+        'error-container': '#3D1114',
+        'on-error-container': '#FFDAD6',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '250ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Geist:wght@400;500;600&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .glass-surface {
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+    .glass-btn {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 14px rgba(0, 0, 0, 0.28);
+      transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-out;
+    }
+    .glass-btn:hover { transform: translateY(-1px); }
+    .glass-btn:active { transform: scale(0.96); }
+    .glass-cta { position: relative; overflow: hidden; }
+    .glass-cta::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+      transform: translateX(-100%);
+      animation: shimmer-sweep 3.2s infinite ease-in-out;
+      pointer-events: none;
+    }
+    .eq-bar {
+      transform-origin: bottom;
+      animation: eq-bounce 1.1s ease-in-out infinite alternate;
+    }
+    .eq-bar-2 { animation-delay: 0.25s; }
+    .eq-bar-3 { animation-delay: 0.5s; }
+    @keyframes shimmer-sweep {
+      0% { transform: translateX(-100%); }
+      45%, 100% { transform: translateX(120%); }
+    }
+    @keyframes eq-bounce {
+      0% { transform: scaleY(0.35); }
+      100% { transform: scaleY(1); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .glass-cta::after, .eq-bar { animation: none; }
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-surface max-w-md mx-auto relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top App Bar -->
+    <header class="sticky top-0 z-20 bg-surface/85 glass-surface border-b border-outline-variant px-page-margin py-md flex items-center justify-between gap-sm">
+      <div class="flex items-center gap-sm">
+        <div class="w-8 h-8 rounded-md bg-gradient-to-br from-electric-violet via-accent-magenta to-cyan-accent flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-on-primary text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">bolt</span>
+        </div>
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">PulseFetch</span>
+      </div>
+
+      <!-- COMPONENT: chip-status-success -->
+      <span data-component-id="chip-status-success" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-success-container/90 border border-success/40 text-on-success-container font-label text-label-sm shrink-0">
+        <span class="w-1.5 h-1.5 rounded-full bg-success animate-pulse" aria-hidden="true"></span>
+        <span data-design-text-token="label-sm">On-Device • Unlimited</span>
+      </span>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+
+      <!-- Prominent URL / Search Input Hub -->
+      <section aria-label="URL and song search" class="bg-surface-container/90 glass-surface border border-outline-variant rounded-xl p-md flex flex-col gap-md">
+        <div class="flex items-center gap-sm bg-surface-container-low/90 border border-outline-variant rounded-lg px-md py-sm focus-within:border-secondary transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-secondary text-title-md shrink-0" aria-hidden="true">link</span>
+          <input id="url-input" type="text" value="https://youtu.be/dQw4w9WgXcQ" placeholder="Paste YouTube, IG, X link or search song..." aria-label="Paste media URL or search for a song" class="w-full bg-transparent border-0 p-0 text-body-md text-on-surface placeholder:text-on-surface-variant focus:ring-0">
+          <button type="button" onclick="document.getElementById(&#39;url-input&#39;).value=&#39;&#39;" aria-label="Clear input" class="glass-btn bg-surface-container-high/60 border border-outline-variant text-on-surface-variant hover:text-on-surface p-xs rounded-full">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-sm">
+          <!-- COMPONENT: button-with-icon (Cyan Frosted Glass) -->
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="glass-btn inline-flex items-center justify-center gap-xs px-md py-sm rounded-md bg-secondary/15 border border-secondary/45 text-secondary font-label text-label-lg">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">content_paste</span>
+            <span data-design-text-token="label-lg">Paste Link</span>
+          </button>
+
+          <!-- COMPONENT: button-primary (Multi-Color Glass Gradient CTA) -->
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="glass-btn glass-cta inline-flex items-center justify-center gap-xs px-md py-sm rounded-md bg-gradient-to-r from-electric-violet via-accent-magenta to-cyan-accent border border-on-surface/25 text-on-primary font-label text-label-lg">
+            <span class="material-symbols-outlined text-title-sm" aria-hidden="true">search</span>
+            <span data-design-text-token="label-lg">Search</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 4-Pill Multi-Color Glass Platform Indicator Row -->
+      <section aria-label="Supported platforms" class="flex flex-col gap-sm">
+        <div class="grid grid-cols-4 gap-xs">
+          <button type="button" class="glass-btn flex items-center justify-center gap-xs py-xs px-xs rounded-full bg-error/15 border border-error/40 text-on-surface">
+            <span class="material-symbols-outlined text-error text-body-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">smart_display</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">YouTube</span>
+          </button>
+          <button type="button" class="glass-btn flex items-center justify-center gap-xs py-xs px-xs rounded-full bg-secondary/15 border border-secondary/40 text-on-surface">
+            <span class="material-symbols-outlined text-secondary text-body-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">music_note</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">YT Music</span>
+          </button>
+          <button type="button" class="glass-btn flex items-center justify-center gap-xs py-xs px-xs rounded-full bg-accent-magenta/15 border border-accent-magenta/40 text-on-surface">
+            <span class="material-symbols-outlined text-accent-magenta text-body-md" aria-hidden="true">photo_camera</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Instagram</span>
+          </button>
+          <button type="button" class="glass-btn flex items-center justify-center gap-xs py-xs px-xs rounded-full bg-surface-container-high/70 border border-on-surface/20 text-on-surface">
+            <span class="material-symbols-outlined text-on-surface text-body-md" aria-hidden="true">tag</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">X</span>
+          </button>
+        </div>
+
+        <!-- Subtle Share Tip Banner -->
+        <div class="bg-surface-container-low/80 glass-surface border border-outline-variant rounded-lg px-md py-sm flex items-center gap-sm">
+          <span class="material-symbols-outlined text-accent-amber text-title-md shrink-0" aria-hidden="true">ios_share</span>
+          <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant text-pretty">
+            Tip: Share any video directly from YouTube, IG, or X to this app
+          </p>
+        </div>
+      </section>
+
+      <!-- Recent Searches / Quick Song Search Results -->
+      <section aria-label="Quick song search results" class="flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <div class="flex items-center gap-sm">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-on-surface">Recent Searches</h2>
+            <!-- Live Equalizer Motion Graphic -->
+            <span class="inline-flex items-end gap-xs h-3.5" aria-hidden="true">
+              <span class="eq-bar w-0.5 h-3 rounded-full bg-secondary"></span>
+              <span class="eq-bar eq-bar-2 w-0.5 h-3.5 rounded-full bg-electric-violet"></span>
+              <span class="eq-bar eq-bar-3 w-0.5 h-2.5 rounded-full bg-accent-magenta"></span>
+            </span>
+          </div>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Local history</span>
+        </div>
+
+        <div class="flex flex-col gap-sm">
+          <!-- Item 1 -->
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex items-center gap-md">
+            <div class="relative w-14 h-14 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDukQBfv_twjrrNW9n5WmzYk3YdR4MFaE2n32idyDcEgwZdvR7xrFZOyrVvhWupyP2xmTf7_ax-J0t9Xodzf2Y7VGuBCBd0Dv3N0GMr88V9Q21C51WrGZyyjUVI-oz5_QbLOa71_FcU7VpipEIVOJ3gn2NwX68C7X99ZxPXqvdy7WDMKl3yf5rGzd8Fs-vyhN_HwqJ821bn9_I2uk-rGbauB0WWWb9Q-VaycISvgKTBsbIHeFii-4Ps81m9pjpcsJM" alt="Midnight Horizon album cover" class="w-full h-full object-cover">
+              <span data-design-text-token="mono-sm" class="absolute bottom-1 right-1 px-xs rounded-sm bg-surface/90 text-on-surface font-mono text-mono-sm tabular-nums">3:42</span>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-xs">
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Midnight Horizon (Synth Mix)</h3>
+              <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">Kairo Vance • YT Music</p>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <!-- COMPONENT: chip-action (Cyan Glass) -->
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-secondary/15 border border-secondary/45 text-secondary font-label text-label-sm">
+                <span data-design-text-token="label-sm">Audio</span>
+              </button>
+              <!-- COMPONENT: chip-action-accent (Violet-Magenta Glass) -->
+              <button data-component-id="chip-action-accent" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-sm">
+                <span data-design-text-token="label-sm">Video</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Item 2 -->
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex items-center gap-md">
+            <div class="relative w-14 h-14 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBzURdUpMriNeV0F2z-FmWyegluzCRPySEhFExTnSD6BL-JwO40t5MoIt59OpKIQPqGQOmKxAZ39xrbu3lun3kigwsb7taT8XaNiacZCF8-xuuUkcACKg2RIrCDNUJ8udM_H4KjFMe8t5JLFnWgh5pZeYNjlw-vCJhbVUCyeOpJe4FZru1uew6Zky5sFKaVkYyaagcQm0BuqnxLe7xT3p4JN9Mt-x0pu8leyW3jwTvlUhbYdK6d9EYPEw4" alt="Rain on Shibuya Rooftop cover" class="w-full h-full object-cover">
+              <span data-design-text-token="mono-sm" class="absolute bottom-1 right-1 px-xs rounded-sm bg-surface/90 text-on-surface font-mono text-mono-sm tabular-nums">2:58</span>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-xs">
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Rain on Shibuya Rooftop</h3>
+              <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">Nora Beats • YouTube</p>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-secondary/15 border border-secondary/45 text-secondary font-label text-label-sm">
+                <span data-design-text-token="label-sm">Audio</span>
+              </button>
+              <button data-component-id="chip-action-accent" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-sm">
+                <span data-design-text-token="label-sm">Video</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Item 3 -->
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex items-center gap-md">
+            <div class="relative w-14 h-14 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBklC1PSvaAmgCIMExgv2UCYYzqYQlq8ogczEzzfLZfB6Ao4vHbs9dymA0Qs8zh2syoxy7eOVXnJs9xeY6DieO3VZvDpjPFB_GdsbW2zQnsUb9MsK-eXVCSFRnA0HsPsLv0decQ1I8HIEou7rg_I72RvOAwlNW2eDuKJECmIehhPdLsS535ACyFZ0VxiAE4euVhoIu9dmvldeJ2wVHN82rZb528fPc55pLF-oi_Ixw5z9ikCMkOJRmgwOB396CJ" alt="Obsidian Prism album cover" class="w-full h-full object-cover">
+              <span data-design-text-token="mono-sm" class="absolute bottom-1 right-1 px-xs rounded-sm bg-surface/90 text-on-surface font-mono text-mono-sm tabular-nums">4:19</span>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-xs">
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Obsidian Prism (Lossless)</h3>
+              <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">Velvet Static • YT Music</p>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-secondary/15 border border-secondary/45 text-secondary font-label text-label-sm">
+                <span data-design-text-token="label-sm">Audio</span>
+              </button>
+              <button data-component-id="chip-action-accent" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-sm">
+                <span data-design-text-token="label-sm">Video</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Item 4 -->
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex items-center gap-md">
+            <div class="relative w-14 h-14 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAIBqEqzen9TiTArCP1SLE-oYrZenKNzLWZirOfSH_PgWAvacIVzOooKnE5SPiBE1YCQzC9ozu4Bpyvl7QPbtRH9-vlqrzlhAGqtNtoA_2C9G5LeeycqAHfvlXOuYBGRuNjc5e5R_nBVlkwaqC3qLUxwEnryWlnMyWt_8lHh3cLHLSFd4_qYgtj1cwvO-f2SK7fJFVEL3Qkpe-J11XMRNcVtwDTUipfITST4krLFtZDKr2hPcQFxYVBgPDDh14T" alt="Tokyo Alley 60fps Reel thumbnail" class="w-full h-full object-cover">
+              <span data-design-text-token="mono-sm" class="absolute bottom-1 right-1 px-xs rounded-sm bg-surface/90 text-on-surface font-mono text-mono-sm tabular-nums">0:48</span>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-xs">
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Tokyo Alley 60fps Reel</h3>
+              <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">@kenji.frames • Instagram</p>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-secondary/15 border border-secondary/45 text-secondary font-label text-label-sm">
+                <span data-design-text-token="label-sm">Audio</span>
+              </button>
+              <button data-component-id="chip-action-accent" data-component-type="chip" data-component-variant="action" type="button" class="glass-btn inline-flex items-center px-sm py-xs rounded-full bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-sm">
+                <span data-design-text-token="label-sm">Video</span>
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 bg-surface-container/85 glass-surface border-t border-outline-variant px-lg py-sm grid grid-cols-3 gap-xs">
+      <a href="#home" aria-current="page" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-primary">
+        <span class="glass-btn px-md py-xs rounded-full bg-primary/25 border border-primary/50 text-on-primary-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Home</span>
+      </a>
+
+      <a href="#downloads" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+        <span class="relative px-md py-xs flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          <span data-design-text-token="label-sm" class="absolute -top-0.5 right-1 px-xs rounded-full bg-secondary text-on-secondary font-mono text-label-sm tabular-nums">2</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Downloads</span>
+      </a>
+
+      <a href="#settings" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+        <span class="px-md py-xs flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">settings</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Settings</span>
+      </a>
+    </nav>
+
+  </div>
+
+
+</body></html>

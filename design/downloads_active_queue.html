@@ -1,0 +1,380 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PulseFetch — Downloads &amp; Active Queue</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0D12',
+        'surface-container-low': '#11141C',
+        'surface-container': '#151923',
+        'surface-container-high': '#1E2433',
+        'surface-container-highest': '#282F42',
+        'on-surface': '#F0F0F8',
+        'on-surface-variant': '#AAABB2',
+        'outline': '#5D5E64',
+        'outline-variant': '#2E3036',
+        'primary': '#7C5CFF',
+        'on-primary': '#0C0C0C',
+        'primary-container': '#31009A',
+        'on-primary-container': '#E6DEFF',
+        'secondary': '#22D3EE',
+        'on-secondary': '#001F25',
+        'secondary-container': '#00363E',
+        'on-secondary-container': '#A2EEFF',
+        'electric-violet': '#7C5CFF',
+        'cyan-accent': '#22D3EE',
+        'accent-magenta': '#EC4899',
+        'accent-amber': '#F59E0B',
+        'success': '#22C55E',
+        'on-success': '#052E16',
+        'success-container': '#0E2A1B',
+        'on-success-container': '#86EFAC',
+        'error': '#FF5449',
+        'on-error': '#410002',
+        'error-container': '#3D1114',
+        'on-error-container': '#FFDAD6',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '250ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Geist:wght@400;500;600&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .glass-surface {
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+    .glass-btn {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 14px rgba(0, 0, 0, 0.28);
+      transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-out;
+    }
+    .glass-btn:hover { transform: translateY(-1px); }
+    .glass-btn:active { transform: scale(0.95); }
+    .progress-shimmer { position: relative; overflow: hidden; }
+    .progress-shimmer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+      transform: translateX(-100%);
+      animation: bar-sweep 2s infinite ease-in-out;
+    }
+    @keyframes bar-sweep {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(120%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .progress-shimmer::after { animation: none; }
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-surface max-w-md mx-auto relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top App Bar (Shell Parity) -->
+    <header class="sticky top-0 z-20 bg-surface/85 glass-surface border-b border-outline-variant px-page-margin py-md flex items-center justify-between gap-sm">
+      <div class="flex items-center gap-sm">
+        <div class="w-8 h-8 rounded-md bg-gradient-to-br from-electric-violet via-accent-magenta to-cyan-accent flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-on-primary text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">bolt</span>
+        </div>
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">PulseFetch</span>
+      </div>
+
+      <!-- COMPONENT: chip-status-success -->
+      <span data-component-id="chip-status-success" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-success-container/90 border border-success/40 text-on-success-container font-label text-label-sm shrink-0">
+        <span class="w-1.5 h-1.5 rounded-full bg-success animate-pulse" aria-hidden="true"></span>
+        <span data-design-text-token="label-sm">On-Device • Unlimited</span>
+      </span>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <div class="flex items-center justify-between gap-sm">
+        <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">Downloads</h1>
+        <span data-design-text-token="mono-sm" class="px-sm py-xs rounded-full bg-secondary/15 border border-secondary/40 font-mono text-mono-sm text-secondary tabular-nums">12.4 MB/s</span>
+      </div>
+
+      <!-- Queue Tabs: Active (2) vs Completed (14) -->
+      <!-- COMPONENT: tabs-horizontal -->
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" class="flex flex-col gap-md">
+        <div role="tablist" aria-label="Download queue filter" class="grid grid-cols-2 p-xs rounded-md bg-surface-container/90 glass-surface border border-outline-variant gap-xs">
+          <button role="tab" id="tab-active" aria-selected="true" aria-controls="panel-active" tabindex="0" onclick="switchQueueTab(&#39;active&#39;)" class="glass-btn py-sm px-md rounded-DEFAULT bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-lg">
+            <span data-design-text-token="label-lg">Active (2)</span>
+          </button>
+          <button role="tab" id="tab-completed" aria-selected="false" aria-controls="panel-completed" tabindex="-1" onclick="switchQueueTab(&#39;completed&#39;)" class="glass-btn py-sm px-md rounded-DEFAULT text-on-surface-variant font-label text-label-lg hover:text-on-surface">
+            <span data-design-text-token="label-lg">Completed (14)</span>
+          </button>
+        </div>
+
+        <!-- Active Queue Panel -->
+        <div role="tabpanel" id="panel-active" aria-labelledby="tab-active" tabindex="0" class="flex flex-col gap-md">
+          <!-- Active Card 1: Downloading video -->
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex flex-col gap-md">
+            <div class="flex items-center gap-md">
+              <div class="w-16 h-16 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrD-Umi1AlNI8_D97_p7Z28RE1SDn5E_tC86H6nkIeQXCiWXT2DxRa56YtoNtfvGWMDh7OBPYdp_-UuPVUiPuJ8UP2j4CqBtRWNwj_H2ae7RS1M1geWmrZnR18qdC4WJDevUzL4YsTZ1IadpHyenESMrlnLITFGIlqzjUyvFp3uerBToCDTJxWTjfRyRo7EW3or2QZJzOgGpiLjXNc2ww_7a50-gp5jP0x5nLfatl56wPQYcahc5MC6O0un4wyZ3zu8" alt="4K Cinema Lighting video thumbnail" class="w-full h-full object-cover">
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col gap-xs">
+                <div class="flex items-center gap-xs">
+                  <span class="material-symbols-outlined text-error text-body-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">smart_display</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">YouTube • 4K MP4</span>
+                </div>
+                <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Mastering 4K Cinema Lighting</h2>
+              </div>
+              <div class="flex items-center gap-xs shrink-0">
+                <!-- COMPONENT: button-icon (Amber Glass Pause) -->
+                <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause download" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-accent-amber/15 text-accent-amber border border-accent-amber/40">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">pause</span>
+                </button>
+                <button data-component-id="button-icon-destructive" data-component-type="button" data-component-variant="destructive" type="button" aria-label="Cancel download" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-error/15 text-error border border-error/40">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">close</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-xs">
+              <div class="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden">
+                <div class="progress-shimmer h-full w-3/4 rounded-full bg-gradient-to-r from-electric-violet via-accent-magenta to-cyan-accent"></div>
+              </div>
+              <div class="flex items-center justify-between gap-sm">
+                <span data-design-text-token="body-sm" class="text-body-sm text-secondary">Downloading video...</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">12.4 MB/s • 74%</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Active Card 2: Merging 4K with FFmpeg -->
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex flex-col gap-md">
+            <div class="flex items-center gap-md">
+              <div class="w-16 h-16 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrAIBqEqzen9TiTArCP1SLE-oYrZenKNzLWZirOfSH_PgWAvacIVzOooKnE5SPiBE1YCQzC9ozu4Bpyvl7QPbtRH9-vlqrzlhAGqtNtoA_2C9G5LeeycqAHfvlXOuYBGRuNjc5e5R_nBVlkwaqC3qLUxwEnryWlnMyWt_8lHh3cLHLSFd4_qYgtj1cwvO-f2SK7fJFVEL3Qkpe-J11XMRNcVtwDTUipfITST4krLFtZDKr2hPcQFxYVBgPDDh14T" alt="Tokyo Alley Reel thumbnail" class="w-full h-full object-cover">
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col gap-xs">
+                <div class="flex items-center gap-xs">
+                  <span class="material-symbols-outlined text-accent-magenta text-body-md" aria-hidden="true">photo_camera</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Instagram • 1080p MP4</span>
+                </div>
+                <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Tokyo Alley 60fps Night Reel</h2>
+              </div>
+              <div class="flex items-center gap-xs shrink-0">
+                <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause download" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-accent-amber/15 text-accent-amber border border-accent-amber/40">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">pause</span>
+                </button>
+                <button data-component-id="button-icon-destructive" data-component-type="button" data-component-variant="destructive" type="button" aria-label="Cancel download" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-error/15 text-error border border-error/40">
+                  <span class="material-symbols-outlined text-title-sm" aria-hidden="true">close</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-xs">
+              <div class="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden">
+                <div class="progress-shimmer h-full w-11/12 rounded-full bg-gradient-to-r from-accent-amber to-electric-violet"></div>
+              </div>
+              <div class="flex items-center justify-between gap-sm">
+                <span data-design-text-token="body-sm" class="text-body-sm text-accent-amber">Merging 4K with FFmpeg...</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">92% • On-Device</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Recently Completed Preview Header -->
+          <div class="pt-sm flex items-center justify-between gap-sm">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-on-surface">Recently Saved</h2>
+            <button type="button" onclick="switchQueueTab(&#39;completed&#39;)" class="glass-btn px-sm py-xs rounded-full bg-secondary/15 border border-secondary/40 font-label text-label-md text-secondary">
+              <span data-design-text-token="label-md">View all 14</span>
+            </button>
+          </div>
+
+          <!-- Completed Card Preview -->
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex items-center gap-md">
+            <div class="w-14 h-14 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDukQBfv_twjrrNW9n5WmzYk3YdR4MFaE2n32idyDcEgwZdvR7xrFZOyrVvhWupyP2xmTf7_ax-J0t9Xodzf2Y7VGuBCBd0Dv3N0GMr88V9Q21C51WrGZyyjUVI-oz5_QbLOa71_FcU7VpipEIVOJ3gn2NwX68C7X99ZxPXqvdy7WDMKl3yf5rGzd8Fs-vyhN_HwqJ821bn9_I2uk-rGbauB0WWWb9Q-VaycISvgKTBsbIHeFii-4Ps81m9pjpcsJM" alt="Midnight Horizon cover" class="w-full h-full object-cover">
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-xs">
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Midnight Horizon (Synth Mix)</h3>
+              <div class="flex items-center gap-xs flex-wrap">
+                <span data-design-text-token="mono-sm" class="px-xs rounded-sm bg-secondary/15 border border-secondary/40 text-secondary font-mono text-mono-sm">320k MP3</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">8.6 MB</span>
+              </div>
+              <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">Saved to Music</p>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <button type="button" aria-label="Play Midnight Horizon" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-br from-electric-violet to-cyan-accent border border-on-surface/20 text-on-primary">
+                <span class="material-symbols-outlined text-title-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+              </button>
+              <button type="button" aria-label="Share Midnight Horizon" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-accent-magenta/15 border border-accent-magenta/40 text-accent-magenta">
+                <span class="material-symbols-outlined text-title-sm" aria-hidden="true">share</span>
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <!-- Completed Queue Panel (hidden initially) -->
+        <div role="tabpanel" id="panel-completed" aria-labelledby="tab-completed" tabindex="0" hidden class="flex flex-col gap-sm">
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex items-center gap-md">
+            <div class="w-14 h-14 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDukQBfv_twjrrNW9n5WmzYk3YdR4MFaE2n32idyDcEgwZdvR7xrFZOyrVvhWupyP2xmTf7_ax-J0t9Xodzf2Y7VGuBCBd0Dv3N0GMr88V9Q21C51WrGZyyjUVI-oz5_QbLOa71_FcU7VpipEIVOJ3gn2NwX68C7X99ZxPXqvdy7WDMKl3yf5rGzd8Fs-vyhN_HwqJ821bn9_I2uk-rGbauB0WWWb9Q-VaycISvgKTBsbIHeFii-4Ps81m9pjpcsJM" alt="Midnight Horizon cover" class="w-full h-full object-cover">
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-xs">
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Midnight Horizon (Synth Mix)</h3>
+              <div class="flex items-center gap-xs">
+                <span data-design-text-token="mono-sm" class="px-xs rounded-sm bg-secondary/15 border border-secondary/40 text-secondary font-mono text-mono-sm">320k MP3</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">8.6 MB</span>
+              </div>
+              <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">Saved to Music</p>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <button type="button" aria-label="Play audio" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-br from-electric-violet to-cyan-accent border border-on-surface/20 text-on-primary">
+                <span class="material-symbols-outlined text-title-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+              </button>
+              <button type="button" aria-label="Share file" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-accent-magenta/15 border border-accent-magenta/40 text-accent-magenta">
+                <span class="material-symbols-outlined text-title-sm" aria-hidden="true">share</span>
+              </button>
+            </div>
+          </article>
+
+          <article class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex items-center gap-md">
+            <div class="w-14 h-14 rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-high">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBzURdUpMriNeV0F2z-FmWyegluzCRPySEhFExTnSD6BL-JwO40t5MoIt59OpKIQPqGQOmKxAZ39xrbu3lun3kigwsb7taT8XaNiacZCF8-xuuUkcACKg2RIrCDNUJ8udM_H4KjFMe8t5JLFnWgh5pZeYNjlw-vCJhbVUCyeOpJe4FZru1uew6Zky5sFKaVkYyaagcQm0BuqnxLe7xT3p4JN9Mt-x0pu8leyW3jwTvlUhbYdK6d9EYPEw4" alt="Rain on Shibuya Rooftop cover" class="w-full h-full object-cover">
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col gap-xs">
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface truncate">Rain on Shibuya Rooftop</h3>
+              <div class="flex items-center gap-xs">
+                <span data-design-text-token="mono-sm" class="px-xs rounded-sm bg-primary/25 border border-primary/50 text-on-primary-container font-mono text-mono-sm">4K MP4</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">184 MB</span>
+              </div>
+              <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">Saved to Movies</p>
+            </div>
+            <div class="flex items-center gap-xs shrink-0">
+              <button type="button" aria-label="Play video" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-br from-electric-violet to-cyan-accent border border-on-surface/20 text-on-primary">
+                <span class="material-symbols-outlined text-title-sm" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+              </button>
+              <button type="button" aria-label="Share file" class="glass-btn inline-flex items-center justify-center w-9 h-9 rounded-full bg-accent-magenta/15 border border-accent-magenta/40 text-accent-magenta">
+                <span class="material-symbols-outlined text-title-sm" aria-hidden="true">share</span>
+              </button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Navigation Bar (Shell Parity) -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 bg-surface-container/85 glass-surface border-t border-outline-variant px-lg py-sm grid grid-cols-3 gap-xs">
+      <a href="#home" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+        <span class="px-md py-xs flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">home</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+      </a>
+
+      <a href="#downloads" aria-current="page" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-primary">
+        <span class="glass-btn relative px-md py-xs rounded-full bg-primary/25 border border-primary/50 text-on-primary-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">download</span>
+          <span data-design-text-token="label-sm" class="absolute -top-1 right-0 px-xs rounded-full bg-secondary text-on-secondary font-mono text-label-sm tabular-nums">2</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Downloads</span>
+      </a>
+
+      <a href="#settings" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+        <span class="px-md py-xs flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">settings</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Settings</span>
+      </a>
+    </nav>
+
+  </div>
+
+  <script>
+    function switchQueueTab(tab) {
+      var activeTab = document.getElementById('tab-active');
+      var completedTab = document.getElementById('tab-completed');
+      var activePanel = document.getElementById('panel-active');
+      var completedPanel = document.getElementById('panel-completed');
+      if (tab === 'active') {
+        activeTab.setAttribute('aria-selected', 'true');
+        activeTab.className = 'glass-btn py-sm px-md rounded-DEFAULT bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-lg';
+        completedTab.setAttribute('aria-selected', 'false');
+        completedTab.className = 'glass-btn py-sm px-md rounded-DEFAULT text-on-surface-variant font-label text-label-lg hover:text-on-surface';
+        activePanel.hidden = false;
+        completedPanel.hidden = true;
+      } else {
+        completedTab.setAttribute('aria-selected', 'true');
+        completedTab.className = 'glass-btn py-sm px-md rounded-DEFAULT bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-lg';
+        activeTab.setAttribute('aria-selected', 'false');
+        activeTab.className = 'glass-btn py-sm px-md rounded-DEFAULT text-on-surface-variant font-label text-label-lg hover:text-on-surface';
+        completedPanel.hidden = false;
+        activePanel.hidden = true;
+      }
+    }
+  </script>
+
+
+</body></html>

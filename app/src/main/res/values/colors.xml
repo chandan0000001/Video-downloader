@@ -1,0 +1,5 @@
+<resources>
+    <color name="pulse_surface">#0B0D12</color>
+    <color name="pulse_primary">#7C5CFF</color>
+    <color name="pulse_secondary">#22D3EE</color>
+</resources>

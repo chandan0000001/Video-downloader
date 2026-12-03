@@ -1,0 +1,338 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PulseFetch — Settings &amp; Connected Accounts</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0D12',
+        'surface-container-low': '#11141C',
+        'surface-container': '#151923',
+        'surface-container-high': '#1E2433',
+        'surface-container-highest': '#282F42',
+        'on-surface': '#F0F0F8',
+        'on-surface-variant': '#AAABB2',
+        'outline': '#5D5E64',
+        'outline-variant': '#2E3036',
+        'primary': '#7C5CFF',
+        'on-primary': '#0C0C0C',
+        'primary-container': '#31009A',
+        'on-primary-container': '#E6DEFF',
+        'secondary': '#22D3EE',
+        'on-secondary': '#001F25',
+        'secondary-container': '#00363E',
+        'on-secondary-container': '#A2EEFF',
+        'electric-violet': '#7C5CFF',
+        'cyan-accent': '#22D3EE',
+        'accent-magenta': '#EC4899',
+        'accent-amber': '#F59E0B',
+        'success': '#22C55E',
+        'on-success': '#052E16',
+        'success-container': '#0E2A1B',
+        'on-success-container': '#86EFAC',
+        'error': '#FF5449',
+        'on-error': '#410002',
+        'error-container': '#3D1114',
+        'on-error-container': '#FFDAD6',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '250ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Geist:wght@400;500;600&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .glass-surface {
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+    .glass-btn {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 14px rgba(0, 0, 0, 0.28);
+      transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-out;
+    }
+    .glass-btn:hover { transform: translateY(-1px); }
+    .glass-btn:active { transform: scale(0.96); }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-surface max-w-md mx-auto relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top App Bar (Shell Parity) -->
+    <header class="sticky top-0 z-20 bg-surface/85 glass-surface border-b border-outline-variant px-page-margin py-md flex items-center justify-between gap-sm">
+      <div class="flex items-center gap-sm">
+        <div class="w-8 h-8 rounded-md bg-gradient-to-br from-electric-violet via-accent-magenta to-cyan-accent flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-on-primary text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">bolt</span>
+        </div>
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">PulseFetch</span>
+      </div>
+
+      <!-- COMPONENT: chip-status-success -->
+      <span data-component-id="chip-status-success" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-xs px-md py-xs rounded-full bg-success-container/90 border border-success/40 text-on-success-container font-label text-label-sm shrink-0">
+        <span class="w-1.5 h-1.5 rounded-full bg-success animate-pulse" aria-hidden="true"></span>
+        <span data-design-text-token="label-sm">On-Device • Unlimited</span>
+      </span>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">Settings</h1>
+
+      <!-- Privacy Banner (Frosted Emerald Glass) -->
+      <section aria-label="Privacy guarantee" class="bg-success-container/85 glass-surface border border-success/50 rounded-lg p-md flex items-start gap-md">
+        <span class="material-symbols-outlined text-success text-headline-md shrink-0" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">shield_lock</span>
+        <p data-design-text-token="body-md" class="text-body-md text-on-success-container text-pretty">
+          100% Client-Side: Downloads &amp; logins stay strictly on your phone.
+        </p>
+      </section>
+
+      <!-- Connected Accounts (Optional) -->
+      <section aria-label="Connected Accounts" class="flex flex-col gap-sm">
+        <div class="flex flex-col gap-xs">
+          <h2 data-design-text-token="title-md" class="font-headline text-title-md text-on-surface">Connected Accounts (Optional)</h2>
+          <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant text-pretty">
+            Unlocks private IG Stories/Highlights and age-restricted videos via local WebView cookies.
+          </p>
+        </div>
+
+        <div class="flex flex-col gap-sm">
+          <!-- Instagram: Connected -->
+          <!-- COMPONENT: card-action -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex flex-col gap-md">
+            <header class="flex items-center justify-between gap-sm">
+              <div class="flex items-center gap-sm">
+                <div class="w-9 h-9 rounded-md bg-accent-magenta/15 border border-accent-magenta/40 flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-accent-magenta text-title-md" aria-hidden="true">photo_camera</span>
+                </div>
+                <div>
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Instagram</h3>
+                  <span data-design-text-token="mono-sm" class="inline-block font-mono text-mono-sm text-on-success-container bg-success-container px-sm py-xs rounded-full">@alex.media</span>
+                </div>
+              </div>
+              <span data-design-text-token="label-sm" class="px-sm py-xs rounded-full bg-success-container border border-success/40 text-on-success-container font-label text-label-sm shrink-0 whitespace-nowrap">Connected</span>
+            </header>
+            <footer class="flex items-center justify-end">
+              <button type="button" class="glass-btn inline-flex items-center gap-xs px-md py-xs rounded-md bg-error/15 border border-error/45 text-error font-label text-label-md">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">delete_outline</span>
+                <span data-design-text-token="label-md">Clear Cookies</span>
+              </button>
+            </footer>
+          </article>
+
+          <!-- YouTube: Not Connected -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex flex-col gap-md">
+            <header class="flex items-center justify-between gap-sm">
+              <div class="flex items-center gap-sm">
+                <div class="w-9 h-9 rounded-md bg-error/15 border border-error/40 flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-error text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">smart_display</span>
+                </div>
+                <div>
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">YouTube</h3>
+                  <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">Age-restricted &amp; member clips</p>
+                </div>
+              </div>
+              <span data-design-text-token="label-sm" class="px-sm py-xs rounded-full bg-surface-container-high text-on-surface-variant font-label text-label-sm shrink-0 whitespace-nowrap">Not Connected</span>
+            </header>
+            <footer class="flex items-center justify-end">
+              <!-- COMPONENT: button-secondary (Amber-Violet Glass) -->
+              <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="glass-btn inline-flex items-center gap-xs px-md py-xs rounded-md bg-accent-amber/15 border border-accent-amber/45 text-accent-amber font-label text-label-md">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">open_in_new</span>
+                <span data-design-text-token="label-md">Sign In via Browser</span>
+              </button>
+            </footer>
+          </article>
+
+          <!-- X: Not Connected -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex flex-col gap-md">
+            <header class="flex items-center justify-between gap-sm">
+              <div class="flex items-center gap-sm">
+                <div class="w-9 h-9 rounded-md bg-surface-container-high border border-on-surface/20 flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-on-surface text-title-md" aria-hidden="true">tag</span>
+                </div>
+                <div>
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">X (Twitter)</h3>
+                  <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">Sensitive &amp; protected posts</p>
+                </div>
+              </div>
+              <span data-design-text-token="label-sm" class="px-sm py-xs rounded-full bg-surface-container-high text-on-surface-variant font-label text-label-sm shrink-0 whitespace-nowrap">Not Connected</span>
+            </header>
+            <footer class="flex items-center justify-end">
+              <button data-component-id="button-secondary-cyan" data-component-type="button" data-component-variant="secondary" type="button" class="glass-btn inline-flex items-center gap-xs px-md py-xs rounded-md bg-secondary/15 border border-secondary/45 text-secondary font-label text-label-md">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">open_in_new</span>
+                <span data-design-text-token="label-md">Sign In via Browser</span>
+              </button>
+            </footer>
+          </article>
+        </div>
+      </section>
+
+      <!-- Preferences Section -->
+      <section aria-label="Preferences" class="flex flex-col gap-sm">
+        <h2 data-design-text-token="title-md" class="font-headline text-title-md text-on-surface">Preferences</h2>
+
+        <!-- Download Storage Folder (Glass Button) -->
+        <button type="button" class="glass-btn w-full bg-surface-container/90 border border-outline-variant rounded-lg p-md flex items-center justify-between gap-md text-left">
+          <div class="flex items-center gap-md min-w-0">
+            <span class="material-symbols-outlined text-secondary text-title-md shrink-0" aria-hidden="true">folder</span>
+            <div class="min-w-0">
+              <span data-design-text-token="title-sm" class="block font-title text-title-sm text-on-surface">Download Storage Folder</span>
+              <span data-design-text-token="mono-sm" class="block font-mono text-mono-sm text-on-surface-variant truncate">/Internal/Download/PulseFetch</span>
+            </div>
+          </div>
+          <span class="material-symbols-outlined text-on-surface-variant text-title-md shrink-0" aria-hidden="true">chevron_right</span>
+        </button>
+
+        <!-- Concurrent Downloads Slider (1-5) -->
+        <div class="bg-surface-container/90 glass-surface border border-outline-variant rounded-lg p-md flex flex-col gap-sm">
+          <div class="flex items-center justify-between gap-sm">
+            <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Concurrent Downloads</span>
+            <span id="concurrent-val" data-design-text-token="mono-sm" class="px-sm py-xs rounded-DEFAULT bg-primary/25 border border-primary/50 text-on-primary-container font-mono text-mono-sm tabular-nums">3</span>
+          </div>
+          <input type="range" min="1" max="5" value="3" aria-label="Concurrent downloads limit" oninput="document.getElementById(&#39;concurrent-val&#39;).textContent = this.value" class="w-full accent-primary cursor-pointer">
+          <div class="flex items-center justify-between font-mono text-label-sm text-on-surface-variant tabular-nums">
+            <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
+          </div>
+        </div>
+
+        <!-- Wi-Fi Only Toggle -->
+        <!-- COMPONENT: toggle-description -->
+        <label data-component-id="toggle-description" data-component-type="toggle" data-component-variant="with-description" class="flex items-center justify-between gap-md p-md rounded-lg bg-surface-container/90 glass-surface border border-outline-variant cursor-pointer">
+          <div class="flex items-center gap-md">
+            <span class="material-symbols-outlined text-secondary text-title-md shrink-0" aria-hidden="true">wifi</span>
+            <div class="flex flex-col">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Wi-Fi Only</span>
+              <span data-design-text-token="body-sm" id="wifi-desc" class="text-body-sm text-on-surface-variant">Pause queue on cellular data</span>
+            </div>
+          </div>
+          <button type="button" role="switch" aria-checked="true" aria-describedby="wifi-desc" onclick="toggleSwitch(this)" class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full bg-primary transition-colors duration-state-change p-xs">
+            <span class="inline-block h-5 w-5 translate-x-5 rounded-full bg-on-primary transition-transform duration-state-change"></span>
+          </button>
+        </label>
+
+        <!-- Auto-Embed Thumbnails Toggle -->
+        <label data-component-id="toggle-description" data-component-type="toggle" data-component-variant="with-description" class="flex items-center justify-between gap-md p-md rounded-lg bg-surface-container/90 glass-surface border border-outline-variant cursor-pointer">
+          <div class="flex items-center gap-md">
+            <span class="material-symbols-outlined text-accent-magenta text-title-md shrink-0" aria-hidden="true">image</span>
+            <div class="flex flex-col">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Auto-Embed Thumbnails</span>
+              <span data-design-text-token="body-sm" id="thumb-desc" class="text-body-sm text-on-surface-variant">Write ID3 cover art into MP3/M4A</span>
+            </div>
+          </div>
+          <button type="button" role="switch" aria-checked="true" aria-describedby="thumb-desc" onclick="toggleSwitch(this)" class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full bg-primary transition-colors duration-state-change p-xs">
+            <span class="inline-block h-5 w-5 translate-x-5 rounded-full bg-on-primary transition-transform duration-state-change"></span>
+          </button>
+        </label>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar (Shell Parity) -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 bg-surface-container/85 glass-surface border-t border-outline-variant px-lg py-sm grid grid-cols-3 gap-xs">
+      <a href="#home" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+        <span class="px-md py-xs flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">home</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+      </a>
+
+      <a href="#downloads" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+        <span class="relative px-md py-xs flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          <span data-design-text-token="label-sm" class="absolute -top-0.5 right-1 px-xs rounded-full bg-secondary text-on-secondary font-mono text-label-sm tabular-nums">2</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Downloads</span>
+      </a>
+
+      <a href="#settings" aria-current="page" class="flex flex-col items-center justify-center gap-xs py-xs rounded-md text-primary">
+        <span class="glass-btn px-md py-xs rounded-full bg-primary/25 border border-primary/50 text-on-primary-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">settings</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Settings</span>
+      </a>
+    </nav>
+
+  </div>
+
+  <script>
+    function toggleSwitch(btn) {
+      var checked = btn.getAttribute('aria-checked') === 'true';
+      btn.setAttribute('aria-checked', String(!checked));
+      var knob = btn.querySelector('span');
+      if (!checked) {
+        btn.classList.remove('bg-surface-container-highest', 'border', 'border-outline');
+        btn.classList.add('bg-primary');
+        knob.classList.remove('translate-x-0', 'bg-on-surface-variant');
+        knob.classList.add('translate-x-5', 'bg-on-primary');
+      } else {
+        btn.classList.remove('bg-primary');
+        btn.classList.add('bg-surface-container-highest', 'border', 'border-outline');
+        knob.classList.remove('translate-x-5', 'bg-on-primary');
+        knob.classList.add('translate-x-0', 'bg-on-surface-variant');
+      }
+    }
+  </script>
+
+
+</body></html>

@@ -1,0 +1,361 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PulseFetch — Quality &amp; Format Picker</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0D12',
+        'surface-container-low': '#11141C',
+        'surface-container': '#151923',
+        'surface-container-high': '#1E2433',
+        'surface-container-highest': '#282F42',
+        'on-surface': '#F0F0F8',
+        'on-surface-variant': '#AAABB2',
+        'outline': '#5D5E64',
+        'outline-variant': '#2E3036',
+        'primary': '#7C5CFF',
+        'on-primary': '#0C0C0C',
+        'primary-container': '#31009A',
+        'on-primary-container': '#E6DEFF',
+        'secondary': '#22D3EE',
+        'on-secondary': '#001F25',
+        'secondary-container': '#00363E',
+        'on-secondary-container': '#A2EEFF',
+        'electric-violet': '#7C5CFF',
+        'cyan-accent': '#22D3EE',
+        'accent-magenta': '#EC4899',
+        'accent-amber': '#F59E0B',
+        'success': '#22C55E',
+        'on-success': '#052E16',
+        'success-container': '#0E2A1B',
+        'on-success-container': '#86EFAC',
+        'error': '#FF5449',
+        'on-error': '#410002',
+        'error-container': '#3D1114',
+        'on-error-container': '#FFDAD6',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '250ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Geist:wght@400;500;600&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .glass-surface {
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 -10px 32px rgba(0, 0, 0, 0.55);
+    }
+    .glass-btn {
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 14px rgba(0, 0, 0, 0.28);
+      transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease-out;
+    }
+    .glass-btn:hover { transform: translateY(-1px); }
+    .glass-btn:active { transform: scale(0.96); }
+    .glass-cta { position: relative; overflow: hidden; }
+    .glass-cta::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+      transform: translateX(-100%);
+      animation: shimmer-sweep 3.2s infinite ease-in-out;
+      pointer-events: none;
+    }
+    .sheet-enter {
+      animation: sheet-rise 260ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    @keyframes shimmer-sweep {
+      0% { transform: translateX(-100%); }
+      45%, 100% { transform: translateX(120%); }
+    }
+    @keyframes sheet-rise {
+      0% { transform: translateY(16px); opacity: 0.85; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .glass-cta::after, .sheet-enter { animation: none; }
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-surface max-w-md mx-auto relative overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Dimmed Background Home Hub Preview -->
+    <div aria-hidden="true" class="flex-1 flex flex-col pointer-events-none select-none opacity-40">
+      <header class="border-b border-outline-variant px-page-margin py-md flex items-center justify-between gap-sm">
+        <div class="flex items-center gap-sm">
+          <div class="w-8 h-8 rounded-md bg-gradient-to-br from-electric-violet via-accent-magenta to-cyan-accent"></div>
+          <div class="w-24 h-5 rounded-DEFAULT bg-surface-container-high"></div>
+        </div>
+        <div class="w-32 h-6 rounded-full bg-surface-container-high"></div>
+      </header>
+      <div class="px-page-margin pt-lg flex flex-col gap-lg">
+        <div class="bg-surface-container border border-outline-variant rounded-xl p-md h-28"></div>
+        <div class="grid grid-cols-4 gap-xs">
+          <div class="h-8 rounded-full bg-surface-container border border-outline-variant"></div>
+          <div class="h-8 rounded-full bg-surface-container border border-outline-variant"></div>
+          <div class="h-8 rounded-full bg-surface-container border border-outline-variant"></div>
+          <div class="h-8 rounded-full bg-surface-container border border-outline-variant"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scrim -->
+    <div class="fixed inset-0 max-w-md mx-auto bg-surface/75 z-10 pointer-events-none"></div>
+
+    <!-- Modal Bottom Sheet -->
+    <section role="dialog" aria-modal="true" aria-label="Quality and Format Picker" class="sheet-enter relative z-20 mt-auto bg-surface-container-high/90 glass-surface border-t border-on-surface/15 rounded-t-xl px-page-margin pt-sm pb-xl flex flex-col gap-md">
+      <!-- Drag Handle -->
+      <div class="w-10 h-1 rounded-full bg-outline mx-auto my-xs" aria-hidden="true"></div>
+
+      <!-- Media Preview Header -->
+      <div class="flex items-start gap-md bg-surface-container/85 border border-outline-variant rounded-lg p-sm">
+        <div class="relative w-32 aspect-video rounded-DEFAULT overflow-hidden shrink-0 bg-surface-container-highest">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrD-Umi1AlNI8_D97_p7Z28RE1SDn5E_tC86H6nkIeQXCiWXT2DxRa56YtoNtfvGWMDh7OBPYdp_-UuPVUiPuJ8UP2j4CqBtRWNwj_H2ae7RS1M1geWmrZnR18qdC4WJDevUzL4YsTZ1IadpHyenESMrlnLITFGIlqzjUyvFp3uerBToCDTJxWTjfRyRo7EW3or2QZJzOgGpiLjXNc2ww_7a50-gp5jP0x5nLfatl56wPQYcahc5MC6O0un4wyZ3zu8" alt="Cinema camera rig preview" class="w-full h-full object-cover">
+          <span data-design-text-token="mono-sm" class="absolute bottom-1 right-1 px-xs rounded-sm bg-surface/90 text-on-surface font-mono text-mono-sm tabular-nums">14:26</span>
+        </div>
+        <div class="flex-1 min-w-0 flex flex-col gap-xs">
+          <h1 data-design-text-token="title-sm" class="font-headline text-title-sm text-on-surface line-clamp-2">Mastering 4K Cinema Lighting on a Budget</h1>
+          <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant truncate">Studio Frame • YouTube</p>
+        </div>
+      </div>
+
+      <!-- Segmented Tab Switch: Video vs Audio -->
+      <!-- COMPONENT: tabs-horizontal -->
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" class="flex flex-col gap-md">
+        <div role="tablist" aria-label="Format category" class="grid grid-cols-[1fr_1.45fr] p-xs rounded-md bg-surface-container/90 border border-outline-variant gap-xs">
+          <button role="tab" id="tab-video" aria-selected="true" aria-controls="panel-video" tabindex="0" onclick="switchFormatTab(&#39;video&#39;)" class="glass-btn py-sm px-sm rounded-DEFAULT bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-md whitespace-nowrap">
+            <span data-design-text-token="label-md">Video (MP4)</span>
+          </button>
+          <button role="tab" id="tab-audio" aria-selected="false" aria-controls="panel-audio" tabindex="-1" onclick="switchFormatTab(&#39;audio&#39;)" class="glass-btn py-sm px-sm rounded-DEFAULT text-on-surface-variant font-label text-label-md hover:text-on-surface whitespace-nowrap">
+            <span data-design-text-token="label-md">Audio (MP3 / M4A / WAV)</span>
+          </button>
+        </div>
+
+        <!-- Video Panel -->
+        <div role="tabpanel" id="panel-video" aria-labelledby="tab-video" tabindex="0" class="flex flex-col gap-sm">
+          <div class="flex items-center justify-between gap-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Select Resolution</span>
+            <span class="inline-flex items-center gap-xs px-sm py-xs rounded-full bg-secondary/15 border border-secondary/40 text-secondary font-label text-label-sm">
+              <span class="material-symbols-outlined text-label-md" aria-hidden="true">auto_awesome</span>
+              <span data-design-text-token="label-sm">FFmpeg Auto-Merge</span>
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 gap-sm" id="video-options">
+            <!-- 4K Selected -->
+            <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" onclick="selectQualityOption(this, &#39;video-options&#39;)" class="glass-btn w-full bg-primary/20 border-2 border-primary rounded-lg px-md py-sm flex items-center justify-between gap-md text-left">
+              <div class="flex flex-col">
+                <div class="flex items-center gap-xs">
+                  <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">4K 2160p UHD</span>
+                  <span data-design-text-token="label-sm" class="px-xs rounded-sm bg-accent-amber/25 border border-accent-amber/50 text-on-surface font-label text-label-sm">UHD</span>
+                </div>
+                <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">60fps • H.265 + AAC</span>
+              </div>
+              <div class="flex items-center gap-sm">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-secondary tabular-nums">~642 MB</span>
+                <span class="material-symbols-outlined text-primary" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              </div>
+            </button>
+
+            <!-- 2K -->
+            <button type="button" onclick="selectQualityOption(this, &#39;video-options&#39;)" class="glass-btn w-full bg-surface-container/75 border border-outline-variant rounded-lg px-md py-sm flex items-center justify-between gap-md text-left hover:border-secondary/50">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">2K 1440p</span>
+                <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">60fps • VP9 + Opus</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">~380 MB</span>
+            </button>
+
+            <!-- 1080p -->
+            <button type="button" onclick="selectQualityOption(this, &#39;video-options&#39;)" class="glass-btn w-full bg-surface-container/75 border border-outline-variant rounded-lg px-md py-sm flex items-center justify-between gap-md text-left hover:border-secondary/50">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">1080p Full HD</span>
+                <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">60fps • H.264 + AAC</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">~215 MB</span>
+            </button>
+
+            <!-- 720p & 480p compact row -->
+            <div class="grid grid-cols-2 gap-sm">
+              <button type="button" onclick="selectQualityOption(this, &#39;video-options&#39;)" class="glass-btn bg-surface-container/75 border border-outline-variant rounded-lg px-md py-sm flex items-center justify-between gap-xs text-left hover:border-secondary/50">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">720p HD</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">118 MB</span>
+              </button>
+              <button type="button" onclick="selectQualityOption(this, &#39;video-options&#39;)" class="glass-btn bg-surface-container/75 border border-outline-variant rounded-lg px-md py-sm flex items-center justify-between gap-xs text-left hover:border-secondary/50">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">480p</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">64 MB</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audio Panel (hidden initially) -->
+        <div role="tabpanel" id="panel-audio" aria-labelledby="tab-audio" tabindex="0" hidden class="flex flex-col gap-md">
+          <div class="flex flex-col gap-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Format</span>
+            <div class="grid grid-cols-3 gap-sm">
+              <button type="button" class="glass-btn py-sm rounded-md bg-primary/25 border border-primary/50 text-on-primary-container font-mono text-mono-sm">MP3</button>
+              <button type="button" class="glass-btn py-sm rounded-md bg-secondary/15 border border-secondary/40 text-secondary font-mono text-mono-sm">M4A</button>
+              <button type="button" class="glass-btn py-sm rounded-md bg-accent-magenta/20 border border-accent-magenta/50 text-on-surface font-mono text-mono-sm">WAV</button>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Bitrate</span>
+            <div class="grid grid-cols-1 gap-sm">
+              <button type="button" class="glass-btn bg-primary/20 border-2 border-primary rounded-lg px-md py-sm flex items-center justify-between text-left">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">320kbps Studio</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-secondary tabular-nums">~33.1 MB</span>
+              </button>
+              <button type="button" class="glass-btn bg-surface-container/75 border border-outline-variant rounded-lg px-md py-sm flex items-center justify-between text-left">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">192kbps</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">~19.8 MB</span>
+              </button>
+              <button type="button" class="glass-btn bg-surface-container/75 border border-outline-variant rounded-lg px-md py-sm flex items-center justify-between text-left">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">128kbps</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">~13.2 MB</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- COMPONENT: toggle-label -->
+          <label data-component-id="toggle-label" data-component-type="toggle" data-component-variant="with-label" class="flex items-center justify-between gap-md p-md rounded-lg bg-surface-container/80 border border-outline-variant cursor-pointer">
+            <span data-design-text-token="body-md" class="text-body-md text-on-surface">Embed Cover Art</span>
+            <button type="button" role="switch" aria-checked="true" onclick="toggleSwitch(this)" class="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full bg-primary transition-colors duration-state-change p-xs">
+              <span class="inline-block h-5 w-5 translate-x-5 rounded-full bg-on-primary transition-transform duration-state-change"></span>
+            </button>
+          </label>
+        </div>
+      </div>
+
+      <!-- Primary Multi-Color Gradient Glass CTA -->
+      <!-- COMPONENT: button-primary-gradient -->
+      <button data-component-id="button-primary-gradient" data-component-type="button" data-component-variant="primary" type="button" class="glass-btn glass-cta w-full inline-flex items-center justify-center gap-sm px-xl py-md rounded-md bg-gradient-to-r from-electric-violet via-accent-magenta to-cyan-accent border border-on-surface/25 text-on-primary font-label text-label-lg">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+        <span data-design-text-token="label-lg">Download to Device</span>
+      </button>
+    </section>
+
+  </div>
+
+  <script>
+    function switchFormatTab(tab) {
+      var videoTab = document.getElementById('tab-video');
+      var audioTab = document.getElementById('tab-audio');
+      var videoPanel = document.getElementById('panel-video');
+      var audioPanel = document.getElementById('panel-audio');
+      if (tab === 'video') {
+        videoTab.setAttribute('aria-selected', 'true');
+        videoTab.className = 'glass-btn py-sm px-sm rounded-DEFAULT bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-md whitespace-nowrap';
+        audioTab.setAttribute('aria-selected', 'false');
+        audioTab.className = 'glass-btn py-sm px-sm rounded-DEFAULT text-on-surface-variant font-label text-label-md hover:text-on-surface whitespace-nowrap';
+        videoPanel.hidden = false;
+        audioPanel.hidden = true;
+      } else {
+        audioTab.setAttribute('aria-selected', 'true');
+        audioTab.className = 'glass-btn py-sm px-sm rounded-DEFAULT bg-primary/25 border border-primary/50 text-on-primary-container font-label text-label-md whitespace-nowrap';
+        videoTab.setAttribute('aria-selected', 'false');
+        videoTab.className = 'glass-btn py-sm px-sm rounded-DEFAULT text-on-surface-variant font-label text-label-md hover:text-on-surface whitespace-nowrap';
+        audioPanel.hidden = false;
+        videoPanel.hidden = true;
+      }
+    }
+
+    function toggleSwitch(btn) {
+      var checked = btn.getAttribute('aria-checked') === 'true';
+      btn.setAttribute('aria-checked', String(!checked));
+      var knob = btn.querySelector('span');
+      if (!checked) {
+        btn.classList.remove('bg-surface-container-highest', 'border', 'border-outline');
+        btn.classList.add('bg-primary');
+        knob.classList.remove('translate-x-0', 'bg-on-surface-variant');
+        knob.classList.add('translate-x-5', 'bg-on-primary');
+      } else {
+        btn.classList.remove('bg-primary');
+        btn.classList.add('bg-surface-container-highest', 'border', 'border-outline');
+        knob.classList.remove('translate-x-5', 'bg-on-primary');
+        knob.classList.add('translate-x-0', 'bg-on-surface-variant');
+      }
+    }
+
+    function selectQualityOption(el, containerId) {
+      var container = document.getElementById(containerId);
+      var buttons = container.querySelectorAll('button');
+      buttons.forEach(function (b) {
+        b.classList.remove('border-2', 'border-primary', 'bg-primary/20');
+        b.classList.add('border', 'border-outline-variant', 'bg-surface-container/75');
+      });
+      el.classList.remove('border', 'border-outline-variant', 'bg-surface-container/75');
+      el.classList.add('border-2', 'border-primary', 'bg-primary/20');
+    }
+  </script>
+
+
+</body></html>

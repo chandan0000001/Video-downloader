@@ -1,0 +1,153 @@
+package com.chandan.pulsetube.core.storage
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import com.chandan.pulsetube.core.url.MediaUrlValidator
+import java.io.File
+
+data class SavedMediaResult(
+    val contentUri: Uri,
+    val folderLabel: String,
+    val sizeBytes: Long,
+    val mimeType: String
+)
+
+object MediaStoreSaver {
+
+    fun detectMimeType(file: File): String = when (file.extension.lowercase()) {
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        else -> "application/octet-stream"
+    }
+
+    fun saveFileToDeviceStorage(
+        context: Context,
+        sourceFile: File,
+        desiredTitle: String,
+        subfolder: String = "PulseTube"
+    ): SavedMediaResult {
+        val mime = detectMimeType(sourceFile)
+        val safeBase = MediaUrlValidator.sanitizeFilename(desiredTitle)
+        val ext = sourceFile.extension.lowercase().ifEmpty { "mp4" }
+        val fileName = "$safeBase.$ext"
+
+        val isAudio = mime.startsWith("audio/")
+        val isImage = mime.startsWith("image/")
+
+        val basePublicDir = when {
+            isAudio -> Environment.DIRECTORY_MUSIC
+            isImage -> Environment.DIRECTORY_PICTURES
+            else -> Environment.DIRECTORY_MOVIES
+        }
+        val relativePath = "$basePublicDir/$subfolder"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val collection = when {
+                isAudio -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                isImage -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                else -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+
+            val itemUri = resolver.insert(collection, values)
+                ?: throw IllegalStateException("MediaStore failed to allocate output file")
+
+            try {
+                resolver.openOutputStream(itemUri)?.use { out ->
+                    sourceFile.inputStream().use { input ->
+                        input.copyTo(out, bufferSize = 64 * 1024)
+                    }
+                } ?: throw IllegalStateException("Unable to open MediaStore output stream")
+
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(itemUri, doneValues, null, null)
+                return SavedMediaResult(
+                    contentUri = itemUri,
+                    folderLabel = "Saved to $relativePath",
+                    sizeBytes = sourceFile.length(),
+                    mimeType = mime
+                )
+            } catch (t: Throwable) {
+                resolver.delete(itemUri, null, null)
+                throw t
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val targetDir = File(Environment.getExternalStoragePublicDirectory(basePublicDir), subfolder).apply {
+                mkdirs()
+            }
+            val destFile = uniqueFile(targetDir, safeBase, ext)
+            sourceFile.copyTo(destFile, overwrite = false)
+            MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf(mime), null)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", destFile)
+            return SavedMediaResult(
+                contentUri = uri,
+                folderLabel = "Saved to $relativePath",
+                sizeBytes = destFile.length(),
+                mimeType = mime
+            )
+        }
+    }
+
+    private fun uniqueFile(dir: File, base: String, ext: String): File {
+        var candidate = File(dir, "$base.$ext")
+        var idx = 1
+        while (candidate.exists()) {
+            candidate = File(dir, "${base}_$idx.$ext")
+            idx++
+        }
+        return candidate
+    }
+
+    fun openMedia(context: Context, uriString: String, mimeHint: String): Boolean {
+        val uri = Uri.parse(uriString)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeHint)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(Intent.createChooser(intent, "Play with"))
+            true
+        }.getOrDefault(false)
+    }
+
+    fun shareMedia(context: Context, uriString: String, mimeHint: String, title: String): Boolean {
+        val uri = Uri.parse(uriString)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeHint
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return runCatching {
+            val chooser = Intent.createChooser(intent, "Share / Upload via").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
+}
