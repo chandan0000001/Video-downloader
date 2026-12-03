@@ -6,7 +6,6 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.chandan.pulsetube.core.model.DownloadRecord
 import com.chandan.pulsetube.core.model.DownloadStage
-import com.chandan.pulsetube.core.model.SearchResultItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,11 +16,8 @@ class PulseDatabase(context: Context) :
     private val _downloads = MutableStateFlow<List<DownloadRecord>>(emptyList())
     val downloads: StateFlow<List<DownloadRecord>> = _downloads.asStateFlow()
 
-    private val _recentSearches = MutableStateFlow<List<SearchResultItem>>(emptyList())
-    val recentSearches: StateFlow<List<SearchResultItem>> = _recentSearches.asStateFlow()
-
     init {
-        refreshAll()
+        _downloads.value = queryDownloads()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -51,20 +47,6 @@ class PulseDatabase(context: Context) :
             )
             """.trimIndent()
         )
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS recent_searches (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                subtitle TEXT NOT NULL,
-                duration_text TEXT NOT NULL,
-                platform_name TEXT NOT NULL,
-                url TEXT NOT NULL,
-                thumbnail_url TEXT,
-                updated_at_millis INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -77,6 +59,34 @@ class PulseDatabase(context: Context) :
 
     @Synchronized
     fun upsertDownload(record: DownloadRecord) {
+        writeDownload(record)
+        val existing = _downloads.value
+        _downloads.value = (listOf(record) + existing.filterNot { it.id == record.id })
+            .sortedByDescending { it.createdAtMillis }
+    }
+
+    @Synchronized
+    fun hasActiveDownload(id: String): Boolean =
+        _downloads.value.any { it.id == id && !it.stage.isTerminal }
+
+    @Synchronized
+    fun updateActiveDownload(
+        id: String,
+        persistProgress: Boolean = true,
+        transform: (DownloadRecord) -> DownloadRecord
+    ): Boolean {
+        val previous = _downloads.value
+        val index = previous.indexOfFirst { it.id == id && !it.stage.isTerminal }
+        if (index == -1) return false
+        val current = previous[index]
+        val updated = transform(current)
+        if (updated == current) return true
+        if (persistProgress || updated.stage != current.stage) writeDownload(updated)
+        _downloads.value = previous.toMutableList().apply { this[index] = updated }
+        return true
+    }
+
+    private fun writeDownload(record: DownloadRecord) {
         val values = ContentValues().apply {
             put("id", record.id)
             put("url", record.url)
@@ -99,91 +109,28 @@ class PulseDatabase(context: Context) :
             put("created_at_millis", record.createdAtMillis)
             put("saved_media_json", record.savedMediaJson)
         }
-        writableDatabase.insertWithOnConflict("download_records", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        _downloads.value = queryDownloads()
+        check(writableDatabase.insertWithOnConflict("download_records", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
+            "Unable to save the download record."
+        }
     }
 
     @Synchronized
     fun deleteDownload(id: String) {
         writableDatabase.delete("download_records", "id = ?", arrayOf(id))
-        _downloads.value = queryDownloads()
-    }
-
-    @Synchronized
-    fun markInterruptedActiveAsFailed() {
-        val values = ContentValues().apply {
-            put("stage_name", DownloadStage.FAILED.name)
-            put("error_message", "Download interrupted when app closed. Tap Retry.")
-        }
-        writableDatabase.update(
-            "download_records",
-            values,
-            "stage_name IN (?, ?, ?, ?, ?)",
-            arrayOf(
-                DownloadStage.QUEUED.name,
-                DownloadStage.DOWNLOADING.name,
-                DownloadStage.DOWNLOADING_AUDIO.name,
-                DownloadStage.MERGING_FFMPEG.name,
-                DownloadStage.SAVING.name
-            )
-        )
-        _downloads.value = queryDownloads()
-    }
-
-    @Synchronized
-    fun saveRecentSearch(item: SearchResultItem) {
-        val values = ContentValues().apply {
-            put("id", item.id)
-            put("title", item.title)
-            put("subtitle", item.subtitle)
-            put("duration_text", item.durationText)
-            put("platform_name", item.platformName)
-            put("url", item.url)
-            put("thumbnail_url", item.thumbnailUrl)
-            put("updated_at_millis", System.currentTimeMillis())
-        }
-        writableDatabase.insertWithOnConflict("recent_searches", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        writableDatabase.execSQL(
-            """
-            DELETE FROM recent_searches WHERE id NOT IN (
-                SELECT id FROM recent_searches ORDER BY updated_at_millis DESC LIMIT 20
-            )
-            """.trimIndent()
-        )
-        _recentSearches.value = queryRecentSearches()
-    }
-
-    @Synchronized
-    fun deleteRecentSearch(id: String) {
-        writableDatabase.delete("recent_searches", "id = ?", arrayOf(id))
-        _recentSearches.value = queryRecentSearches()
-    }
-
-    @Synchronized
-    fun deleteRecentSearches(ids: Collection<String>) {
-        if (ids.isEmpty()) return
-        val placeholders = ids.joinToString(",") { "?" }
-        writableDatabase.delete("recent_searches", "id IN ($placeholders)", ids.toTypedArray())
-        _recentSearches.value = queryRecentSearches()
-    }
-
-    @Synchronized
-    fun clearRecentSearches() {
-        writableDatabase.delete("recent_searches", null, null)
-        _recentSearches.value = emptyList()
-    }
-
-    @Synchronized
-    fun refreshAll() {
-        _downloads.value = queryDownloads()
-        _recentSearches.value = queryRecentSearches()
+        _downloads.value = _downloads.value.filterNot { it.id == id }
     }
 
     private fun queryDownloads(): List<DownloadRecord> {
         val list = mutableListOf<DownloadRecord>()
         readableDatabase.rawQuery(
-            "SELECT * FROM download_records ORDER BY created_at_millis DESC LIMIT 100",
-            null
+            """
+            SELECT * FROM download_records
+            WHERE stage_name NOT IN (?, ?, ?) OR id IN (
+                SELECT id FROM download_records ORDER BY created_at_millis DESC LIMIT 100
+            )
+            ORDER BY created_at_millis DESC
+            """.trimIndent(),
+            arrayOf(DownloadStage.COMPLETED.name, DownloadStage.FAILED.name, DownloadStage.CANCELLED.name)
         ).use { c ->
             while (c.moveToNext()) {
                 val mediaJsonIdx = c.getColumnIndex("saved_media_json")
@@ -208,27 +155,6 @@ class PulseDatabase(context: Context) :
                     errorMessage = c.getString(c.getColumnIndexOrThrow("error_message")),
                     createdAtMillis = c.getLong(c.getColumnIndexOrThrow("created_at_millis")),
                     savedMediaJson = if (mediaJsonIdx >= 0) c.getString(mediaJsonIdx) else null
-                )
-            }
-        }
-        return list
-    }
-
-    private fun queryRecentSearches(): List<SearchResultItem> {
-        val list = mutableListOf<SearchResultItem>()
-        readableDatabase.rawQuery(
-            "SELECT * FROM recent_searches ORDER BY updated_at_millis DESC LIMIT 15",
-            null
-        ).use { c ->
-            while (c.moveToNext()) {
-                list += SearchResultItem(
-                    id = c.getString(c.getColumnIndexOrThrow("id")),
-                    title = c.getString(c.getColumnIndexOrThrow("title")),
-                    subtitle = c.getString(c.getColumnIndexOrThrow("subtitle")),
-                    durationText = c.getString(c.getColumnIndexOrThrow("duration_text")),
-                    platformName = c.getString(c.getColumnIndexOrThrow("platform_name")),
-                    url = c.getString(c.getColumnIndexOrThrow("url")),
-                    thumbnailUrl = c.getString(c.getColumnIndexOrThrow("thumbnail_url"))
                 )
             }
         }

@@ -22,11 +22,12 @@ enum class AudioCodecFormat(val label: String, val ext: String, val ytDlpFormat:
 }
 
 enum class DownloadStage(val label: String, val isTerminal: Boolean = false) {
-    QUEUED("Queued...", false),
-    DOWNLOADING("Downloading video...", false),
-    DOWNLOADING_AUDIO("Downloading audio...", false),
-    MERGING_FFMPEG("Merging with FFmpeg...", false),
-    SAVING("Saving to device...", false),
+    QUEUED("Waiting to start", false),
+    PREPARING("Preparing media stream", false),
+    DOWNLOADING("Downloading video", false),
+    DOWNLOADING_AUDIO("Downloading audio", false),
+    MERGING_FFMPEG("Processing media", false),
+    SAVING("Saving to folder", false),
     PAUSED("Paused", false),
     COMPLETED("Saved", true),
     FAILED("Failed", true),
@@ -112,17 +113,6 @@ data class MediaPreview(
 )
 
 @Serializable
-data class SearchResultItem(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val durationText: String,
-    val platformName: String,
-    val url: String,
-    val thumbnailUrl: String? = null
-)
-
-@Serializable
 data class SavedMediaItem(
     val uri: String,
     val mimeType: String,
@@ -192,6 +182,8 @@ data class CookieAccountStatus(
 
 data class AppSettings(
     val downloadSubfolder: String = "PulseTube",
+    val downloadTreeUri: String? = null,
+    val downloadTreeLabel: String? = null,
     val maxConcurrentDownloads: Int = 3,
     val wifiOnly: Boolean = false,
     val autoEmbedThumbnails: Boolean = true

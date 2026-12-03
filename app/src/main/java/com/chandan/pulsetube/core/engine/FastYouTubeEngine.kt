@@ -5,7 +5,6 @@ import com.chandan.pulsetube.core.model.MediaPlatform
 import com.chandan.pulsetube.core.model.MediaPreview
 import com.chandan.pulsetube.core.model.RestrictionNotice
 import com.chandan.pulsetube.core.model.RestrictionType
-import com.chandan.pulsetube.core.model.SearchResultItem
 import com.chandan.pulsetube.core.model.VideoFormatOption
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -20,12 +19,10 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
-import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.ContentAvailability
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.io.IOException
@@ -95,33 +92,6 @@ object FastYouTubeEngine {
         if (initialized) return
         NewPipe.init(OkHttpNewPipeDownloader(httpClient), Localization("en", "IN"), ContentCountry("IN"))
         initialized = true
-    }
-
-    fun search(httpClient: OkHttpClient, query: String, platform: MediaPlatform): List<SearchResultItem> {
-        ensureInitialized(httpClient)
-        val qh = ServiceList.YouTube.searchQHFactory.fromQuery(query)
-        val searchInfo = SearchInfo.getInfo(ServiceList.YouTube, qh)
-        return searchInfo.relatedItems
-            .filterIsInstance<StreamInfoItem>()
-            .filter { it.streamType != StreamType.LIVE_STREAM && it.streamType != StreamType.AUDIO_LIVE_STREAM }
-            .take(10)
-            .map { item ->
-                val watchUrl = item.url
-                val thumb = item.thumbnails.maxByOrNull { it.width }?.url
-                val targetUrl = if (platform == MediaPlatform.YOUTUBE_MUSIC) {
-                    watchUrl.replace("https://www.youtube.com", "https://music.youtube.com")
-                } else watchUrl
-
-                SearchResultItem(
-                    id = watchUrl.substringAfter("v=").substringBefore("&").ifBlank { watchUrl.hashCode().toString() },
-                    title = item.name ?: "Track",
-                    subtitle = "${item.uploaderName ?: "YouTube"} • ${platform.displayName}",
-                    durationText = formatDuration(item.duration),
-                    platformName = platform.name,
-                    url = targetUrl,
-                    thumbnailUrl = thumb
-                )
-            }
     }
 
     fun extractPreview(httpClient: OkHttpClient, canonicalUrl: String, platform: MediaPlatform): FastYouTubeResult {
@@ -238,13 +208,12 @@ object FastYouTubeEngine {
                 .filter { VideoResolutionTier.classify(it.width, it.height, it.resolution) == targetTier }
                 .sortedWith(
                     compareByDescending<VideoStream> { it.format?.suffix.equals("mp4", ignoreCase = true) }
+                        .thenByDescending { it in muxed }
                         .thenByDescending { it.fps }
                         .thenByDescending { it.bitrate }
                 )
-            val chosen = matching.firstOrNull() ?: continue
-            val isMuxed = chosen in muxed && targetTier <= 720
-            val needsAudio = !isMuxed || bestAudioUrl != null
-            if (!isMuxed && bestAudioUrl == null) continue
+            val chosen = matching.firstOrNull { it in muxed || bestAudioUrl != null } ?: continue
+            val isMuxed = chosen in muxed
 
             val vLen = chosen.itagItem?.contentLength?.takeIf { it > 0L } ?: 0L
             val estSize = if (vLen > 0L) {
@@ -262,18 +231,17 @@ object FastYouTubeEngine {
                 estimateSizeText(durationSec, kbps)
             }
 
-            val dimCap = VideoResolutionTier.maxDimForTier(targetTier)
             options += VideoFormatOption(
                 resolution = "${targetTier}p",
                 label = meta.first,
                 techDetail = "${chosen.fps}fps • ${chosen.codec ?: meta.second}",
                 estimatedSizeText = estSize,
-                formatSelector = "bestvideo[width<=$dimCap][height<=$dimCap]+bestaudio/bestvideo[height<=$targetTier]+bestaudio/best",
+                formatSelector = VideoResolutionTier.formatSelector(targetTier),
                 badge = meta.third,
                 height = targetTier,
                 directVideoUrl = chosen.content,
                 directVideoExt = chosen.format?.suffix ?: "mp4",
-                directAudioUrl = if (isMuxed) null else if (needsAudio) bestAudioUrl else null,
+                directAudioUrl = if (isMuxed) null else bestAudioUrl,
                 directAudioExt = if (isMuxed) null else bestAudioExt
             )
         }
@@ -310,6 +278,12 @@ object VideoResolutionTier {
         720 -> 1280
         480 -> 854
         else -> 640
+    }
+
+    fun formatSelector(tier: Int): String {
+        val cap = maxDimForTier(tier)
+        val bounds = "[width<=$cap][height<=$cap]"
+        return "bestvideo${bounds}[ext=mp4]+bestaudio[ext=m4a]/best${bounds}[ext=mp4]/bestvideo$bounds+bestaudio/best$bounds"
     }
 
     /**

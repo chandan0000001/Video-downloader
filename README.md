@@ -1,21 +1,187 @@
-# PulseTube (`com.chandan.pulsetube`)
+# PulseTube
 
-100% on-device Android media & music downloader (YouTube, YouTube Music, Instagram, and X / Twitter) built with **Kotlin**, **Jetpack Compose**, **Material 3**, and **`youtubedl-android`** (`yt-dlp` + `ffmpeg` + `aria2c`).
+![PulseTube glass media artwork](app/src/main/res/drawable-nodpi/pulsetube_media_art.webp)
 
-Everything runs strictly on the user's phone — zero server relay, zero quotas, and private on-device cookie handling.
+PulseTube is a native Android downloader for YouTube, YouTube Music, Instagram, and X. It uses Kotlin, Jetpack Compose, NewPipe, yt-dlp, and FFmpeg. The phone downloads and processes the media. Public X previews can use the FxTwitter and VxTwitter metadata services.
 
-## Key Features
-- **100% On-Device Extraction & Merging:** Downloads `144p`–`4K 2160p` MP4 videos and extracts `MP3` (`128k`–`320k`), `M4A`, and `WAV` audio locally via embedded `FFmpeg` + `Aria2c`.
-- **Try-Anonymous-First + Controlled In-App WebView Login:**
-  - Public YouTube, YT Music, X, and public IG Reels/Posts download without any login.
-  - Only when blocked by IG Stories/Highlights, Private accounts, Members-only videos, Age gates, or bot checks does PulseTube prompt for local sign-in.
-  - Built-in WebView blocks `intent://`, `instagram://`, `vnd.youtube://`, and `twitter://` redirects so installed IG/YT APKs never hijack sign-in, and strips `; wv` from the User-Agent for Google login compatibility.
-  - Cookies stay strictly inside app-private storage (`filesDir/cookies/`).
-- **Edge-Case Handling:** Live/Premiere blocking, Members-only / Private / Age-restricted classification, Expired session detection, DRM/Copyright notices, Playlist batch selection, and automatic `.part`/temp cleanup on cancel/failure.
-- **Share-to-Download (`ACTION_SEND`) & MediaStore Saving:** Share any link from YouTube/Instagram/X straight to PulseTube; completed files save directly to `/Movies/PulseTube`, `/Music/PulseTube`, or `/Pictures/PulseTube` with one-tap Play & OS Share.
+- Paste or share a supported link to pick video quality, audio format, playlist entries, or Instagram and X post items.
+- Public links usually start without sign-in. For account-restricted media, sign in within PulseTube or import cookies for an account that can access the content. Cookies stay in app-private storage.
+- By default, downloads appear under `Movies/PulseTube`, `Music/PulseTube`, or `Pictures/PulseTube`. Choose a different location under **Settings → Download folder**. The new folder applies to downloads queued after you select it.
 
-## Build in Android Studio or CLI
-```bash
-./gradlew testDebugUnitTest assembleDebug
+## How downloads work
+
+![Animated download flow showing a link moving through preview, queue, transfer, processing, and saving](design/download-flow.gif)
+
+### 1. Open a link and select media
+
+```mermaid
+flowchart TD
+    Input["Paste or share a media link"] --> Validate["Validate the link and identify its source"]
+    Validate -->|Unsupported| Invalid["Show a link or availability message"]
+    Validate -->|Supported| Cache{"Recent public preview available?"}
+    Cache -->|Yes| Pick["Show preview and format picker"]
+    Cache -->|No| Source{"Which source?"}
+
+    Source -->|YouTube or YouTube Music video| NewPipe["Try NewPipe for metadata and streams"]
+    Source -->|YouTube playlist| Playlist["List entries with yt-dlp"]
+    Source -->|Instagram public post or reel| Embed["Try the public Instagram embed"]
+    Source -->|Instagram profile| Profile["Look up the public profile photo"]
+    Source -->|X post| XMeta["Try VxTwitter, then FxTwitter metadata"]
+    Source -->|Instagram Story, Highlight, or audio| YtDlp["Get media metadata with yt-dlp"]
+
+    NewPipe -->|Preview ready| Pick
+    Embed -->|Preview ready| Pick
+    Profile -->|Photo found| Pick
+    Playlist -->|Entries found| Pick
+    XMeta -->|Preview ready| Pick
+    NewPipe -->|Additional extraction needed| YtDlp
+    Embed -->|Additional extraction needed| YtDlp
+    XMeta -->|Additional extraction needed| YtDlp
+
+    YtDlp -->|Preview ready| Pick
+    YtDlp -->|Account access required| SignIn["Use eligible saved cookies or prompt for sign-in"]
+    SignIn -->|Try again| YtDlp
+    YtDlp -->|Live, DRM, unavailable, or request limited| Notice["Show the platform restriction or error"]
+    Pick --> Confirm["Confirm a format and any selected items"]
+
+    classDef result fill:#193449,stroke:#72BBE2,color:#F4FAFD
+    class Pick,Confirm result
 ```
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+
+| Source | What you can choose |
+| --- | --- |
+| YouTube and YouTube Music | Available video quality or an audio export in MP3, M4A, or WAV |
+| YouTube playlist | Individual entries from the preview. Each selected entry becomes a separate queue job. |
+| Instagram | Available video, photo, profile photo, or supported Story and Highlight media. Select the items you want from a multi-item post. |
+| X | Available video or photos. Select individual items when a post has multiple attachments. |
+
+For public YouTube videos, the app can check available video and audio streams without loading the full watch page. It uses a compatibility lookup for links that need more formats or account access. The worker can reuse recent yt-dlp metadata from the preview to start the transfer. Successful public previews may be reused for up to five minutes. Instagram Stories and Highlights can use saved cookies on the first attempt. A saved session grants the app the same access the account already has on the platform.
+
+### 2. Queue, transfer, and process
+
+```mermaid
+flowchart TD
+    Confirm["Confirm media selection"] --> Record["Create a local record and capture format, items, network setting, and destination"]
+    Record --> Ready{"Network requirement and a download slot available?"}
+    Ready -->|Waiting| Queued["Keep the job in the WorkManager queue"]
+    Queued --> Ready
+    Ready -->|Yes| Mode{"What will the worker transfer?"}
+
+    Mode -->|Selected items from a post| Items["Stage selected photos and videos"]
+    Items -->|Item link expired| Refresh["Refresh the post and recover the selected item links"]
+    Refresh --> Items
+    Mode -->|Single media item with a direct link| HTTP["Download through OkHttp"]
+    Mode -->|Single media item without a direct link| DLP["Download with yt-dlp"]
+
+    HTTP -->|Small file or range unsupported| Single["Use one HTTP stream"]
+    HTTP -->|Large file with valid byte ranges| Parallel["Write into one temporary file with up to four concurrent ranges"]
+    HTTP -->|Eligible transfer failure| DLP
+    HTTP -->|Server asks the app to wait| RetryLater["Show the server response in Downloads"]
+
+    Single --> Process{"Media needs processing?"}
+    Parallel --> Process
+    Items --> Store["Save finished files"]
+    DLP --> Process
+    Process -->|Merge, remux, or audio export| FFmpeg["Merge tracks, remux video, or convert audio with FFmpeg"]
+    Process -->|File ready| Store
+    FFmpeg --> Store
+
+    classDef result fill:#173C38,stroke:#78D6BD,color:#F3FFFB
+    class Store result
+```
+
+- The concurrency setting controls simultaneous jobs. **Wi-Fi only** requires an unmetered connection before a job can start.
+- For separate YouTube tracks, the video and audio can transfer concurrently. The direct downloader validates byte ranges and can switch to a full stream when range requests fail. PulseTube sets no fixed bandwidth cap. Transfer speed depends on the media server, your connection, and your phone.
+- Selected photos and videos from a post are staged before the app saves them. If a supported item link expires, the worker can request fresh links once and continue using the original selection.
+
+### 3. Follow progress or recover from a stop
+
+```mermaid
+sequenceDiagram
+    participant WM as WorkManager
+    participant Worker as Download worker
+    participant Engine as HTTP, yt-dlp, or FFmpeg
+    participant UI as Downloads screen
+    participant Android as Android notification
+
+    WM->>Worker: Start the queued job
+    Worker->>Engine: Transfer the selected media
+    loop While a stage is active
+        Engine-->>Worker: Report bytes, ETA, or stage changes
+        par Show the current stage and available percentage
+            Worker-->>UI: Update the download record
+        and
+            Worker-->>Android: Update the foreground notification
+        end
+    end
+    alt Files saved
+        Worker-->>UI: Mark saved and retain file links
+        Worker-->>Android: Show completion
+    else Android interrupts the job
+        Worker-->>UI: Show waiting to resume
+        WM->>Worker: Start a fresh attempt when scheduled again
+    else Cancelled or failed
+        Worker-->>UI: Show the result and remove temporary files
+        Worker-->>Android: Dismiss the active notification
+    end
+```
+
+The app shows separate stages for video, audio, processing, and saving. Percentages describe the active transfer or batch. A moving progress bar appears when the total is unknown or the app is processing or saving. **Retry** reopens the media preview so you can confirm a new attempt.
+
+### 4. Save, open, and share
+
+```mermaid
+flowchart TD
+    Ready["Finished media"] --> Destination{"Destination captured when queued"}
+    Destination -->|Custom folder| Chosen["Write into the chosen folder with Android's Storage Access Framework"]
+    Destination -->|Default folders| Type{"File type"}
+    Type -->|Video| Video["Movies/PulseTube"]
+    Type -->|Audio| Audio["Music/PulseTube"]
+    Type -->|Photo| Photo["Pictures/PulseTube"]
+    Video --> Saved["Store file URIs in the local download record"]
+    Audio --> Saved
+    Photo --> Saved
+    Chosen --> Saved
+    Saved --> Actions["Open or share from Downloads"]
+
+    classDef result fill:#173C38,stroke:#78D6BD,color:#F3FFFB
+    class Saved,Actions result
+```
+
+Use **Settings → Download folder → Choose folder** to grant access to a writable location. **Use default** restores the standard folders for future downloads. On Android 10 and later, PulseTube uses MediaStore for the default locations. Saved downloads remain accessible through their recorded file links.
+
+## Support PulseTube
+
+PulseTube is open source under the [MIT License](LICENSE). If you'd like to support development, scan the QR code below or open **Settings → Support** in the app. After five seconds, you can also tap **Open payment app** to open the same UPI destination.
+
+<img src="app/src/main/res/drawable-nodpi/support_pulsetube_qr.png" alt="Support PulseTube QR code" width="340">
+
+Reach the developer on [X as @Chandan87123804](https://x.com/Chandan87123804) or on [GitHub as chandan0000001](https://github.com/chandan0000001).
+
+## Build and install
+
+```bash
+./gradlew testDebugUnitTest assembleOptimized
+adb shell getprop ro.product.cpu.abilist
+adb install -r app/build/outputs/apk/optimized/app-arm64-v8a-optimized.apk
+```
+
+The optimized local build uses the debug signing key and produces separate APKs for ARM64, 32-bit ARM, and x86-64. Install the APK for your device’s CPU architecture.
+
+## GitHub app updates
+
+Open **Settings → App updates → Check for updates**. PulseTube checks the latest public GitHub release, chooses the APK for the device, and downloads it if its version code is newer. It verifies the package name and signing certificate before offering to open Android's installer. The yt-dlp **Update** button updates the extractor separately.
+
+```mermaid
+flowchart TD
+    Tag["Push a matching version tag"] --> Build["GitHub Actions tests and signs one APK per CPU architecture"]
+    Build --> Release["Publish the APKs to GitHub Releases"]
+    Check["Tap Check for updates"] --> Release
+    Release --> Match{"Compatible APK with a newer version code?"}
+    Match -->|Yes| Validate["Download and verify the app ID, version, and signing certificate"]
+    Match -->|No| Status["Show up-to-date or release availability"]
+    Validate -->|Verified| Installer["Install update opens the Android installer"]
+    Validate -->|Verification failed| Fail["Show an update error"]
+```
+
+The [release workflow](.github/workflows/release.yml) publishes the three signed APKs when a matching version tag such as `v1.1.1` is pushed. Set the repository secrets `PULSETUBE_KEYSTORE_B64`, `PULSETUBE_STORE_PASSWORD`, `PULSETUBE_KEY_ALIAS`, and `PULSETUBE_KEY_PASSWORD` before publishing. Increment `versionCode` for each update and keep the same app-signing key across releases. Android can update a local build in place when its signing certificate matches the release certificate.

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -143,7 +142,7 @@ fun InAppLoginWebView(
                     }
                 }
 
-                Button(
+                GlassButton(
                     onClick = {
                         val ok = tryCaptureCookies()
                         onCompleted(ok)

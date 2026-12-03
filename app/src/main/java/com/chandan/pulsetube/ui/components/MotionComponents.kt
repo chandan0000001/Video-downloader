@@ -13,7 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,14 +58,19 @@ import coil3.compose.AsyncImage
 import com.chandan.pulsetube.core.model.DownloadRecord
 import com.chandan.pulsetube.core.model.SavedMediaItem
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,140 +89,42 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chandan.pulsetube.R
 import com.chandan.pulsetube.ui.MainTab
 import com.chandan.pulsetube.ui.theme.PulseColors
 
 @Composable
-fun PulseTubeHeader(
-    onPrivacyClick: () -> Unit = {},
-    activeSpeedText: String? = null
-) {
-    val pulseTransition = rememberInfiniteTransition(label = "boltPulse")
-    val glowScale by pulseTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glowScale"
-    )
-
+fun PulseTubeHeader(onPrivacyClick: () -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .scale(glowScale)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(PulseColors.Primary, PulseColors.Secondary)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Bolt,
-                    contentDescription = "PulseTube",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "PulseTube",
-                color = PulseColors.OnSurface,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Box(
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            if (!activeSpeedText.isNullOrBlank()) {
-                Surface(
-                    shape = CircleShape,
-                    color = PulseColors.SecondaryContainer,
-                    border = BorderStroke(1.dp, PulseColors.Secondary.copy(alpha = 0.4f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PulsingDot(color = PulseColors.Secondary, size = 6.dp)
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = activeSpeedText,
-                            color = PulseColors.OnSecondaryContainer,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            PressScaleBox(onClick = onPrivacyClick) {
-                Surface(
-                    shape = CircleShape,
-                    color = PulseColors.SurfaceHigh,
-                    border = BorderStroke(1.dp, PulseColors.OutlineVariant)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = "Privacy Policy",
-                            tint = PulseColors.Secondary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Privacy",
-                            color = PulseColors.OnSurface,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
+            Image(painterResource(R.drawable.ic_launcher_background), null, modifier = Modifier.matchParentSize())
+            Image(painterResource(R.drawable.ic_launcher_foreground), null, modifier = Modifier.fillMaxSize().scale(1.3f))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "PulseTube",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        TextButton(onClick = onPrivacyClick) {
+            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Privacy")
         }
     }
-}
-
-@Composable
-fun PulsingDot(color: Color, size: Dp = 7.dp) {
-    val inf = rememberInfiniteTransition(label = "dot")
-    val alpha by inf.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dotAlpha"
-    )
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(color.copy(alpha = alpha))
-    )
 }
 
 @Composable
@@ -248,282 +155,13 @@ fun PressScaleBox(
 }
 
 @Composable
-fun ShimmerLoadingCard(statusText: String) {
-    val inf = rememberInfiniteTransition(label = "shimmer")
-    val shift by inf.animateFloat(
-        initialValue = -300f,
-        targetValue = 900f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerShift"
+fun MediaFetchDialog(statusText: String, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(statusText) },
+        text = { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
     )
-    val brush = Brush.linearGradient(
-        colors = listOf(
-            PulseColors.SurfaceCard,
-            PulseColors.SurfaceHighest,
-            PulseColors.SurfaceCard
-        ),
-        start = Offset(shift, 0f),
-        end = Offset(shift + 320f, 120f)
-    )
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = PulseColors.SurfaceCard,
-        border = BorderStroke(1.dp, PulseColors.Primary.copy(alpha = 0.35f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PulsingDot(color = PulseColors.Secondary, size = 9.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = statusText.ifBlank { "Analyzing link on-device..." },
-                    color = PulseColors.Secondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(62.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(brush)
-            )
-        }
-    }
-}
-
-@Composable
-fun CustomPulseSplashScreen() {
-    val inf = rememberInfiniteTransition(label = "splash")
-    val rotation by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "splashSpin"
-    )
-    val pulse by inf.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "splashPulse"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        PulseColors.PrimaryContainer.copy(alpha = 0.55f),
-                        PulseColors.Surface
-                    )
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier.size(116.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(
-                    modifier = Modifier
-                        .size(116.dp)
-                        .rotate(rotation)
-                ) {
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(
-                                PulseColors.Primary,
-                                PulseColors.Secondary,
-                                Color.Transparent,
-                                PulseColors.Primary
-                            )
-                        ),
-                        startAngle = 0f,
-                        sweepAngle = 280f,
-                        useCenter = false,
-                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .scale(pulse)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(PulseColors.Primary, PulseColors.Secondary)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = "PulseTube",
-                        tint = Color.White,
-                        modifier = Modifier.size(40.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-            Text(
-                text = "PulseTube",
-                color = PulseColors.OnSurface,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PulsingDot(color = PulseColors.Secondary, size = 7.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Preparing On-Device Engine...",
-                    color = PulseColors.OnSurfaceVariant,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun CustomFetchOverlay(
-    statusText: String,
-    onCancel: () -> Unit
-) {
-    val inf = rememberInfiniteTransition(label = "fetchOverlay")
-    val spin by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "fetchSpin"
-    )
-    val pulse by inf.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "fetchPulse"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
-            .clickable(enabled = true, onClick = {}),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 28.dp)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = PulseColors.SurfaceCard.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, PulseColors.Primary.copy(alpha = 0.45f)),
-            shadowElevation = 20.dp
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 26.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier.size(84.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(
-                        modifier = Modifier
-                            .size(84.dp)
-                            .rotate(spin)
-                    ) {
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    PulseColors.Secondary,
-                                    PulseColors.Primary,
-                                    Color.Transparent,
-                                    PulseColors.Secondary
-                                )
-                            ),
-                            startAngle = 0f,
-                            sweepAngle = 270f,
-                            useCenter = false,
-                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .scale(pulse)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(PulseColors.Primary, PulseColors.Secondary)
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = statusText.ifBlank { "Fetching formats on-device..." },
-                    color = PulseColors.OnSurface,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Direct Java/Kotlin stream extraction active",
-                    color = PulseColors.OnSurfaceVariant,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                OutlinedButton(
-                    onClick = onCancel,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, PulseColors.OutlineVariant)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        tint = PulseColors.OnSurface,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cancel", color = PulseColors.OnSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -592,7 +230,7 @@ fun DeleteWarningDialog(
             }
         },
         confirmButton = {
-            Button(
+            GlassButton(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(containerColor = PulseColors.Error)
             ) {
@@ -664,16 +302,16 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
             Spacer(modifier = Modifier.height(16.dp))
 
             PrivacyPointCard(
-                title = "No External Backend or Analytics",
-                body = "PulseTube runs strictly on your phone. Link extraction, searching, streaming, and FFmpeg muxing happen locally without sending your URLs, history, or IP to any developer server."
+                title = "Network requests",
+                body = "Your phone contacts media platforms directly. Public X previews can also use FxTwitter or VxTwitter. PulseTube has no developer backend or analytics."
             )
             PrivacyPointCard(
                 title = "Local Cookie Vault",
-                body = "If you sign in to YouTube, Instagram, or X inside the built-in browser to download subscriber or private media, session cookies stay encrypted inside your app-private storage and can be wiped anytime in Settings."
+                body = "If you sign in to YouTube, Instagram, or X inside the built-in browser to download subscriber or private media, session cookies stay in app-private storage and can be wiped anytime in Settings."
             )
             PrivacyPointCard(
-                title = "Local Search & Download History",
-                body = "Recent searches and download records are stored solely in your local SQLite database. You can long-press or delete individual items, multi-select, or wipe all history anytime."
+                title = "Local download history",
+                body = "Download records are stored in your local SQLite database. You can long-press or delete individual items, multi-select, or wipe all history anytime."
             )
             PrivacyPointCard(
                 title = "Media Ownership & Fair Use",
@@ -681,7 +319,7 @@ fun PrivacyPolicySheet(onDismiss: () -> Unit) {
             )
 
             Spacer(modifier = Modifier.height(14.dp))
-            Button(
+            GlassButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
@@ -861,7 +499,8 @@ fun SavedAlbumViewerDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                GlassButton(
+                    outlined = true,
                     onClick = onShareAll,
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(14.dp),
@@ -876,7 +515,7 @@ fun SavedAlbumViewerDialog(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Share All (${items.size})", color = PulseColors.Secondary, fontWeight = FontWeight.Bold)
                 }
-                Button(
+                GlassButton(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(14.dp),
@@ -890,146 +529,37 @@ fun SavedAlbumViewerDialog(
 }
 
 @Composable
-fun FloatingGlassBottomBar(
+fun PulseNavigationBar(
     selectedTab: MainTab,
     activeDownloadCount: Int,
     onSelectTab: (MainTab) -> Unit
 ) {
-    val tabs = listOf(
-        Triple(MainTab.HOME, "Home", Icons.Rounded.Home),
-        Triple(MainTab.DOWNLOADS, "Downloads", Icons.Rounded.Download),
-        Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings)
-    )
-    val selectedIdx = tabs.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+    NavigationBar(
+        modifier = Modifier.background(
+            Brush.verticalGradient(listOf(PulseColors.SurfaceHighest, PulseColors.SurfaceLow))
+        ),
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = PulseColors.SurfaceLow.copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
-            shadowElevation = 12.dp
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                val slotWidth = maxWidth / tabs.size
-                val indicatorOffset by animateDpAsState(
-                    targetValue = slotWidth * selectedIdx,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "pillGlide"
-                )
-
-                // Gliding neon glass pill behind selected tab
-                Box(
-                    modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(slotWidth)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    PulseColors.Primary.copy(alpha = 0.25f),
-                                    PulseColors.Secondary.copy(alpha = 0.16f)
-                                )
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            PulseColors.Primary.copy(alpha = 0.45f),
-                            RoundedCornerShape(18.dp)
-                        )
-                )
-
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    tabs.forEach { (tab, label, icon) ->
-                        val isSelected = tab == selectedTab
-                        val tint by animateColorAsState(
-                            targetValue = if (isSelected) Color.White else PulseColors.OnSurfaceVariant,
-                            animationSpec = tween(220),
-                            label = "navTint"
-                        )
-                        NavTabSlot(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            icon = icon,
-                            label = label,
-                            tint = tint,
-                            badgeCount = if (tab == MainTab.DOWNLOADS) activeDownloadCount else 0,
-                            onClick = { onSelectTab(tab) }
-                        )
+        listOf(
+            Triple(MainTab.HOME, "Home", Icons.Rounded.Home),
+            Triple(MainTab.DOWNLOADS, "Downloads", Icons.Rounded.Download),
+            Triple(MainTab.SETTINGS, "Settings", Icons.Rounded.Settings)
+        ).forEach { (tab, label, icon) ->
+            NavigationBarItem(
+                selected = tab == selectedTab,
+                onClick = { onSelectTab(tab) },
+                colors = NavigationBarItemDefaults.colors(indicatorColor = PulseColors.Primary.copy(alpha = 0.24f)),
+                icon = {
+                    BadgedBox(badge = {
+                        if (tab == MainTab.DOWNLOADS && activeDownloadCount > 0) {
+                            Badge { Text(activeDownloadCount.toString()) }
+                        }
+                    }) {
+                        Icon(icon, contentDescription = null)
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NavTabSlot(
-    modifier: Modifier,
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    badgeCount: Int,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = tint,
-                    modifier = Modifier.size(22.dp)
-                )
-                if (badgeCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 8.dp, y = (-4).dp)
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(PulseColors.Secondary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = badgeCount.coerceAtMost(9).toString(),
-                            color = Color(0xFF001F25),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = label,
-                color = tint,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
+                },
+                label = { Text(label) }
             )
         }
     }

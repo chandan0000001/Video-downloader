@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val releaseKeystore = providers.environmentVariable("PULSETUBE_KEYSTORE")
+
 android {
     namespace = "com.chandan.pulsetube"
     compileSdk = 37
@@ -12,23 +14,44 @@ android {
         applicationId = "com.chandan.pulsetube"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
+    if (releaseKeystore.isPresent) {
+        signingConfigs.create("distribution") {
+            storeFile = file(releaseKeystore.get())
+            storePassword = providers.environmentVariable("PULSETUBE_STORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("PULSETUBE_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("PULSETUBE_KEY_PASSWORD").get()
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            if (releaseKeystore.isPresent) signingConfig = signingConfigs.getByName("distribution")
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("optimized") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -69,7 +92,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.animation)
@@ -87,10 +109,8 @@ dependencies {
     implementation(libs.newpipe.extractor)
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)
-    implementation(libs.youtubedl.aria2c)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
-    debugImplementation(libs.androidx.compose.ui.tooling)
 }

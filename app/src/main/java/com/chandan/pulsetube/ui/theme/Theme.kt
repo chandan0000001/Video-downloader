@@ -11,24 +11,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object PulseColors {
-    val Surface = Color(0xFF0B0D12)
-    val SurfaceLow = Color(0xFF11141C)
-    val SurfaceCard = Color(0xFF151923)
-    val SurfaceHigh = Color(0xFF1E2433)
-    val SurfaceHighest = Color(0xFF282F42)
+    val Surface = Color(0xFF10131A)
+    val SurfaceLow = Color(0xFF151A24)
+    val SurfaceCard = Color(0xFF191F2C)
+    val SurfaceHigh = Color(0xFF222B3A)
+    val SurfaceHighest = Color(0xFF303B50)
 
-    val OnSurface = Color(0xFFF0F0F8)
-    val OnSurfaceVariant = Color(0xFFAAABB2)
+    val OnSurface = Color(0xFFF1F4FB)
+    val OnSurfaceVariant = Color(0xFFACB7CA)
     val Outline = Color(0xFF5D5E64)
-    val OutlineVariant = Color(0xFF2E3036)
+    val OutlineVariant = Color(0xFF303A4C)
 
-    val Primary = Color(0xFF7C5CFF)
-    val PrimaryContainer = Color(0xFF31009A)
-    val OnPrimaryContainer = Color(0xFFE6DEFF)
+    val Primary = Color(0xFFA7BDFF)
+    val PrimaryContainer = Color(0xFF293B6C)
+    val OnPrimaryContainer = Color(0xFFDCE5FF)
 
-    val Secondary = Color(0xFF22D3EE)
-    val SecondaryContainer = Color(0xFF00363E)
-    val OnSecondaryContainer = Color(0xFFA2EEFF)
+    val Secondary = Color(0xFF86DCCD)
+    val SecondaryContainer = Color(0xFF183B3A)
+    val OnSecondaryContainer = Color(0xFFC8FFF0)
 
     val Success = Color(0xFF22C55E)
     val SuccessContainer = Color(0xFF0E2A1B)
@@ -43,7 +43,7 @@ object PulseColors {
 
 private val PulseColorScheme = darkColorScheme(
     primary = PulseColors.Primary,
-    onPrimary = Color.White,
+    onPrimary = Color(0xFF101D41),
     primaryContainer = PulseColors.PrimaryContainer,
     onPrimaryContainer = PulseColors.OnPrimaryContainer,
     secondary = PulseColors.Secondary,

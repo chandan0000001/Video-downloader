@@ -11,15 +11,12 @@ import com.chandan.pulsetube.core.engine.DownloadController
 import com.chandan.pulsetube.core.engine.MediaExtractor
 import com.chandan.pulsetube.core.storage.PulseDatabase
 import com.chandan.pulsetube.core.storage.SettingsStore
-import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class PulseTubeApp : Application() {
@@ -36,21 +33,14 @@ class PulseTubeApp : Application() {
         private set
     lateinit var database: PulseDatabase
         private set
-    lateinit var mediaExtractor: MediaExtractor
+    internal lateinit var mediaExtractor: MediaExtractor
         private set
     lateinit var downloadController: DownloadController
         private set
 
-    private val _engineReadyFlow = MutableStateFlow(false)
-    val engineReadyFlow: StateFlow<Boolean> = _engineReadyFlow.asStateFlow()
+    private val engineReady = CompletableDeferred<Unit>()
 
-    @Volatile
-    var isEngineReady: Boolean = false
-        private set
-
-    @Volatile
-    var hasUpdatedYtDlpThisSession: Boolean = false
-        private set
+    suspend fun awaitEngineReady() = engineReady.await()
 
     override fun onCreate() {
         super.onCreate()
@@ -59,62 +49,21 @@ class PulseTubeApp : Application() {
         cookieVault = CookieVault(this)
         settingsStore = SettingsStore(this)
         database = PulseDatabase(this)
-        mediaExtractor = MediaExtractor(cookieVault)
+        mediaExtractor = MediaExtractor(cookieVault, cacheDir, ::awaitEngineReady)
         downloadController = DownloadController(this)
 
         DownloadConcurrencyGate.updateLimit(settingsStore.settings.value.maxConcurrentDownloads)
-        database.markInterruptedActiveAsFailed()
 
         appScope.launch {
             runCatching {
                 YoutubeDL.getInstance().init(this@PulseTubeApp)
                 FFmpeg.getInstance().init(this@PulseTubeApp)
-                Aria2c.getInstance().init(this@PulseTubeApp)
-                isEngineReady = true
-                _engineReadyFlow.value = true
-                Log.i("PulseTubeApp", "YoutubeDL + FFmpeg + Aria2c initialized on-device")
-
-                // Keep bundled yt-dlp fresh so YouTube doesn't reject old client signatures with 403
-                ensureYtDlpUpdatedOnce()
+                engineReady.complete(Unit)
+                Log.i("PulseTubeApp", "yt-dlp and FFmpeg initialized")
             }.onFailure { err ->
-                Log.e("PulseTubeApp", "Engine init error", err)
-                isEngineReady = true
-                _engineReadyFlow.value = true
+                Log.e("PulseTubeApp", "Engine initialization failed", err)
+                engineReady.completeExceptionally(IllegalStateException("The media engine could not start.", err))
             }
-        }
-    }
-
-    @Synchronized
-    fun ensureYtDlpUpdatedOnce() {
-        if (hasUpdatedYtDlpThisSession) return
-        val prefs = getSharedPreferences("pulsetube_engine", MODE_PRIVATE)
-        val lastUpdateMs = prefs.getLong("ytdlp_updated_ms", 0L)
-        val sixHoursMs = 6L * 3600L * 1000L
-        if (System.currentTimeMillis() - lastUpdateMs < sixHoursMs) {
-            hasUpdatedYtDlpThisSession = true
-            return
-        }
-        runCatching {
-            val status = YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel.STABLE)
-            Log.i("PulseTubeApp", "yt-dlp auto-update status: $status")
-            prefs.edit().putLong("ytdlp_updated_ms", System.currentTimeMillis()).apply()
-            hasUpdatedYtDlpThisSession = true
-        }.onFailure { err ->
-            Log.w("PulseTubeApp", "yt-dlp auto-update failed (will retry later): ${err.message}")
-        }
-    }
-
-    fun forceUpdateYtDlpNow() {
-        runCatching {
-            val status = YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel.STABLE)
-            Log.i("PulseTubeApp", "yt-dlp forced update status: $status")
-            getSharedPreferences("pulsetube_engine", MODE_PRIVATE)
-                .edit()
-                .putLong("ytdlp_updated_ms", System.currentTimeMillis())
-                .apply()
-            hasUpdatedYtDlpThisSession = true
-        }.onFailure { err ->
-            Log.w("PulseTubeApp", "yt-dlp forced update error: ${err.message}")
         }
     }
 

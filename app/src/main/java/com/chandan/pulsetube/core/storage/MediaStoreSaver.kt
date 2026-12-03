@@ -8,9 +8,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import com.chandan.pulsetube.core.url.MediaUrlValidator
 import java.io.File
+import java.io.OutputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 data class SavedMediaResult(
     val contentUri: Uri,
@@ -31,19 +35,27 @@ object MediaStoreSaver {
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"
+        "avif" -> "image/avif"
+        "gif" -> "image/gif"
         else -> "application/octet-stream"
     }
 
-    fun saveFileToDeviceStorage(
+    suspend fun saveFileToDeviceStorage(
         context: Context,
         sourceFile: File,
         desiredTitle: String,
-        subfolder: String = "PulseTube"
+        subfolder: String = "PulseTube",
+        treeUriString: String? = null,
+        treeLabel: String? = null
     ): SavedMediaResult {
         val mime = detectMimeType(sourceFile)
         val safeBase = MediaUrlValidator.sanitizeFilename(desiredTitle)
         val ext = sourceFile.extension.lowercase().ifEmpty { "mp4" }
         val fileName = "$safeBase.$ext"
+
+        if (treeUriString != null) {
+            return saveToChosenFolder(context, sourceFile, fileName, mime, treeUriString, treeLabel)
+        }
 
         val isAudio = mime.startsWith("audio/")
         val isImage = mime.startsWith("image/")
@@ -74,11 +86,9 @@ object MediaStoreSaver {
                 ?: throw IllegalStateException("MediaStore failed to allocate output file")
 
             try {
-                resolver.openOutputStream(itemUri)?.use { out ->
-                    sourceFile.inputStream().use { input ->
-                        input.copyTo(out, bufferSize = 64 * 1024)
-                    }
-                } ?: throw IllegalStateException("Unable to open MediaStore output stream")
+                resolver.openOutputStream(itemUri)?.use { copyMedia(sourceFile, it) }
+                    ?: error("Unable to open MediaStore output stream")
+                currentCoroutineContext().ensureActive()
 
                 val doneValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -91,7 +101,7 @@ object MediaStoreSaver {
                     mimeType = mime
                 )
             } catch (t: Throwable) {
-                resolver.delete(itemUri, null, null)
+                runCatching { resolver.delete(itemUri, null, null) }
                 throw t
             }
         } else {
@@ -99,8 +109,13 @@ object MediaStoreSaver {
             val targetDir = File(Environment.getExternalStoragePublicDirectory(basePublicDir), subfolder).apply {
                 mkdirs()
             }
-            val destFile = uniqueFile(targetDir, safeBase, ext)
-            sourceFile.copyTo(destFile, overwrite = false)
+            val destFile = createUniqueFile(targetDir, safeBase, ext)
+            try {
+                destFile.outputStream().use { copyMedia(sourceFile, it) }
+            } catch (e: Exception) {
+                destFile.delete()
+                throw e
+            }
             MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf(mime), null)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", destFile)
             return SavedMediaResult(
@@ -112,10 +127,51 @@ object MediaStoreSaver {
         }
     }
 
-    private fun uniqueFile(dir: File, base: String, ext: String): File {
+    private suspend fun saveToChosenFolder(
+        context: Context,
+        source: File,
+        fileName: String,
+        mime: String,
+        treeUriString: String,
+        folderLabel: String?
+    ): SavedMediaResult {
+        val tree = Uri.parse(treeUriString)
+        val resolver = context.contentResolver
+        val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val item = try {
+            DocumentsContract.createDocument(resolver, root, mime, fileName)
+        } catch (e: SecurityException) {
+            throw IllegalStateException("Folder access was lost. Choose the download folder again in Settings.", e)
+        } ?: error("Could not create a file in the selected folder. Check its permissions and free space.")
+
+        try {
+            resolver.openOutputStream(item, "w")?.use { copyMedia(source, it) }
+                ?: error("Android could not open the file in the selected folder.")
+            currentCoroutineContext().ensureActive()
+            return SavedMediaResult(item, "Saved to ${folderLabel ?: "selected folder"}", source.length(), mime)
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(resolver, item) }
+            throw e
+        }
+    }
+
+    private suspend fun copyMedia(source: File, output: OutputStream) {
+        val job = currentCoroutineContext()
+        val buffer = ByteArray(128 * 1024)
+        source.inputStream().use { input ->
+            while (true) {
+                job.ensureActive()
+                val count = input.read(buffer)
+                if (count == -1) break
+                output.write(buffer, 0, count)
+            }
+        }
+    }
+
+    private fun createUniqueFile(dir: File, base: String, ext: String): File {
         var candidate = File(dir, "$base.$ext")
         var idx = 1
-        while (candidate.exists()) {
+        while (!candidate.createNewFile()) {
             candidate = File(dir, "${base}_$idx.$ext")
             idx++
         }
@@ -134,7 +190,11 @@ object MediaStoreSaver {
         if (uriString.isNullOrBlank()) return false
         return runCatching {
             val uri = Uri.parse(uriString)
-            context.contentResolver.delete(uri, null, null) > 0
+            if (DocumentsContract.isDocumentUri(context, uri)) {
+                DocumentsContract.deleteDocument(context.contentResolver, uri)
+            } else {
+                context.contentResolver.delete(uri, null, null) > 0
+            }
         }.getOrDefault(false)
     }
 

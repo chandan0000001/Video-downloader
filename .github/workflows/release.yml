@@ -1,0 +1,62 @@
+name: Android release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-37" "build-tools;36.0.0"
+
+      - name: Verify and build signed APKs
+        env:
+          PULSETUBE_KEYSTORE_B64: ${{ secrets.PULSETUBE_KEYSTORE_B64 }}
+          PULSETUBE_STORE_PASSWORD: ${{ secrets.PULSETUBE_STORE_PASSWORD }}
+          PULSETUBE_KEY_ALIAS: ${{ secrets.PULSETUBE_KEY_ALIAS }}
+          PULSETUBE_KEY_PASSWORD: ${{ secrets.PULSETUBE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${PULSETUBE_KEYSTORE_B64:?Missing release keystore secret}"
+          : "${PULSETUBE_STORE_PASSWORD:?Missing release keystore password}"
+          : "${PULSETUBE_KEY_ALIAS:?Missing release key alias}"
+          : "${PULSETUBE_KEY_PASSWORD:?Missing release key password}"
+          export PULSETUBE_KEYSTORE="$RUNNER_TEMP/pulsetube-release.jks"
+          trap 'rm -f "$PULSETUBE_KEYSTORE"' EXIT
+          umask 077
+          printf '%s' "$PULSETUBE_KEYSTORE_B64" | base64 --decode > "$PULSETUBE_KEYSTORE"
+          unset PULSETUBE_KEYSTORE_B64
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+
+      - name: Name and verify release assets
+        run: |
+          set -euo pipefail
+          output=app/build/outputs/apk/release
+          mkdir release-assets
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            metadata=$(jq -er --arg abi "$abi" '
+              .elements[] | select(any(.filters[]; .filterType == "ABI" and .value == $abi))
+              | [.outputFile, .versionCode, .versionName] | @tsv
+            ' "$output/output-metadata.json")
+            IFS=$'\t' read -r apk code version <<< "$metadata"
+            test "$GITHUB_REF_NAME" = "v$version"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$output/$apk"
+            cp "$output/$apk" "release-assets/pulsetube-$abi-$code.apk"
+          done
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release-assets/*.apk --verify-tag --generate-notes --latest

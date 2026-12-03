@@ -7,7 +7,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,17 +64,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.chandan.pulsetube.R
 import com.chandan.pulsetube.core.model.DownloadRecord
 import com.chandan.pulsetube.core.model.DownloadStage
 import com.chandan.pulsetube.ui.components.DeleteWarningDialog
 import com.chandan.pulsetube.ui.components.PressScaleBox
 import com.chandan.pulsetube.ui.components.PulseTubeHeader
-import com.chandan.pulsetube.ui.components.PulsingDot
 import com.chandan.pulsetube.ui.theme.PulseColors
 
 private data class DownloadDeletePrompt(
@@ -96,15 +101,10 @@ fun DownloadsQueueScreen(
         downloads.filter { it.stage == DownloadStage.FAILED || it.stage == DownloadStage.CANCELLED }
     }
 
-    var selectedSegment by remember { mutableIntStateOf(if (activeItems.isNotEmpty()) 0 else 1) }
+    var selectedSegment by remember { mutableIntStateOf(0) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deletePrompt by remember { mutableStateOf<DownloadDeletePrompt?>(null) }
     var deleteDeviceFilesChecked by remember { mutableStateOf(false) }
-
-    val activeSpeedText = remember(activeItems) {
-        if (activeItems.isEmpty()) null
-        else activeItems.firstOrNull { it.speedText.isNotBlank() }?.speedText ?: "${activeItems.size} active"
-    }
 
     val currentSelectableItems = if (selectedSegment == 0) failedOrCancelled else completedItems
     val inMultiSelect = selectedIds.isNotEmpty()
@@ -130,36 +130,15 @@ fun DownloadsQueueScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(PulseColors.Surface),
-        contentPadding = PaddingValues(bottom = 110.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
-            PulseTubeHeader(
-                onPrivacyClick = onPrivacyClick,
-                activeSpeedText = activeSpeedText
-            )
+            PulseTubeHeader(onPrivacyClick = onPrivacyClick)
         }
 
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Downloads",
-                        color = PulseColors.OnSurface,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (currentSelectableItems.isNotEmpty() && !inMultiSelect) {
-                        Text(
-                            text = "Hold item to multi-select",
-                            color = PulseColors.OnSurfaceVariant,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
+                Text("Downloads", style = MaterialTheme.typography.headlineSmall)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Surface(
@@ -180,7 +159,7 @@ fun DownloadsQueueScreen(
                         )
                         QueueTabButton(
                             modifier = Modifier.weight(1f),
-                            label = "Completed (${completedItems.size})",
+                            label = "Saved (${completedItems.size})",
                             selected = selectedSegment == 1,
                             onClick = {
                                 selectedSegment = 1
@@ -303,7 +282,8 @@ fun DownloadsQueueScreen(
                 item {
                     EmptyQueueCard(
                         title = "No saved files yet",
-                        subtitle = "Finished MP4 videos and MP3/M4A tracks will appear here with instant Play & Share controls."
+                        subtitle = "Your finished downloads will appear here.",
+                        artwork = R.drawable.pulsetube_saved_art
                     )
                 }
             } else {
@@ -405,11 +385,7 @@ private fun ActiveDownloadCard(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(18.dp),
         color = PulseColors.SurfaceCard,
-        border = BorderStroke(
-            1.dp,
-            if (stage == DownloadStage.MERGING_FFMPEG) PulseColors.Secondary.copy(alpha = 0.55f)
-            else PulseColors.Primary.copy(alpha = 0.4f)
-        )
+        border = BorderStroke(1.dp, PulseColors.OutlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -457,61 +433,40 @@ private fun ActiveDownloadCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Smooth animated gradient progress bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(7.dp)
-                    .clip(CircleShape)
-                    .background(PulseColors.SurfaceHighest)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(animatedProgress.coerceAtLeast(0.03f))
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(PulseColors.Primary, PulseColors.Secondary)
-                            )
-                        )
+            if (item.progressPercent < 0f || stage == DownloadStage.QUEUED) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = PulseColors.Primary,
+                    trackColor = PulseColors.SurfaceHighest
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = PulseColors.Primary,
+                    trackColor = PulseColors.SurfaceHighest
                 )
             }
-
-            Spacer(modifier = Modifier.height(9.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PulsingDot(
-                        color = if (stage == DownloadStage.MERGING_FFMPEG) PulseColors.Secondary else PulseColors.Primary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    AnimatedContent(
-                        targetState = stage.label,
-                        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
-                        label = "stageMorph"
-                    ) { label ->
-                        Text(
-                            text = label,
-                            color = PulseColors.OnSurface,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stage.label,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PulseColors.OnSurface
+                )
+                val details = buildList {
+                    item.speedText.takeIf { it.isNotBlank() }?.let(::add)
+                    if (item.etaSeconds > 0) {
+                        val seconds = item.etaSeconds
+                        add(if (seconds >= 60) "${seconds / 60}m ${seconds % 60}s left" else "${seconds}s left")
                     }
-                }
-                val meta = buildString {
-                    if (item.speedText.isNotBlank()) append("${item.speedText} • ")
-                    append("${item.progressPercent.toInt()}%")
+                    if (stage != DownloadStage.QUEUED && item.progressPercent >= 0f) add("${item.progressPercent.toInt()}%")
                 }
                 Text(
-                    text = meta,
-                    color = PulseColors.OnSurfaceVariant,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    text = details.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
@@ -715,7 +670,7 @@ private fun FailedDownloadCard(
 }
 
 @Composable
-private fun EmptyQueueCard(title: String, subtitle: String) {
+private fun EmptyQueueCard(title: String, subtitle: String, @DrawableRes artwork: Int? = null) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -724,10 +679,20 @@ private fun EmptyQueueCard(title: String, subtitle: String) {
         color = PulseColors.SurfaceCard,
         border = BorderStroke(1.dp, PulseColors.OutlineVariant)
     ) {
-        Column(modifier = Modifier.padding(24.dp)) {
-            Text(text = title, color = PulseColors.OnSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(text = subtitle, color = PulseColors.OnSurfaceVariant, fontSize = 12.sp)
+        Column {
+            if (artwork != null) {
+                Image(
+                    painter = painterResource(artwork),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(116.dp)
+                )
+            }
+            Column(Modifier.padding(20.dp)) {
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(text = subtitle, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }

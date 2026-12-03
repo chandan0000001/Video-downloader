@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">PulseTube</string>
     <string name="share_title">Download with PulseTube</string>
+    <string name="support_payment_uri" translatable="false">upi://pay?pa=chandanx86@fam</string>
 </resources>

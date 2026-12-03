@@ -19,12 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -132,7 +130,8 @@ fun LoginPromptSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                GlassButton(
+                    outlined = true,
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(14.dp),
@@ -140,7 +139,7 @@ fun LoginPromptSheet(
                 ) {
                     Text("Not Now", color = PulseColors.OnSurfaceVariant)
                 }
-                Button(
+                GlassButton(
                     onClick = { onSignInClick(notice.platform) },
                     modifier = Modifier.weight(1.4f).height(48.dp),
                     shape = RoundedCornerShape(14.dp),
@@ -214,7 +213,7 @@ fun BlockedNoticeSheet(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Brush.horizontalGradient(listOf(PulseColors.SurfaceHigh, PulseColors.SurfaceHighest)))
             ) {
-                Button(
+                GlassButton(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),

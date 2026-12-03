@@ -26,13 +26,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -41,16 +40,15 @@ import androidx.core.content.ContextCompat
 import com.chandan.pulsetube.ui.MainTab
 import com.chandan.pulsetube.ui.PulseTubeViewModel
 import com.chandan.pulsetube.ui.components.BlockedNoticeSheet
-import com.chandan.pulsetube.ui.components.CustomFetchOverlay
-import com.chandan.pulsetube.ui.components.CustomPulseSplashScreen
-import com.chandan.pulsetube.ui.components.FloatingGlassBottomBar
+import com.chandan.pulsetube.ui.components.MediaFetchDialog
+import com.chandan.pulsetube.ui.components.PulseNavigationBar
 import com.chandan.pulsetube.ui.components.InAppLoginWebView
 import com.chandan.pulsetube.ui.components.LoginPromptSheet
 import com.chandan.pulsetube.ui.components.PrivacyPolicySheet
 import com.chandan.pulsetube.ui.components.QualityPickerSheet
 import com.chandan.pulsetube.ui.components.SavedAlbumViewerDialog
 import com.chandan.pulsetube.ui.screens.DownloadsQueueScreen
-import com.chandan.pulsetube.ui.screens.HomeSearchScreen
+import com.chandan.pulsetube.ui.screens.HomeLinkScreen
 import com.chandan.pulsetube.ui.screens.SettingsAccountsScreen
 import com.chandan.pulsetube.ui.theme.PulseColors
 import com.chandan.pulsetube.ui.theme.PulseTubeTheme
@@ -71,15 +69,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             PulseTubeTheme {
-                val uiState by viewModel.uiState.collectAsState()
-                val downloads by viewModel.downloads.collectAsState()
-                val recentSearches by viewModel.recentSearches.collectAsState()
-                val cookieStatuses by viewModel.cookieStatuses.collectAsState()
-                val settings by viewModel.settings.collectAsState()
-                val isEngineReady by viewModel.isEngineReady.collectAsState()
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val cookieStatuses by viewModel.cookieStatuses.collectAsStateWithLifecycle()
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
 
-                val activeCount = remember(downloads) { downloads.count { !it.stage.isTerminal } }
+                val activeCount by viewModel.activeDownloadCount.collectAsStateWithLifecycle(initialValue = 0)
 
                 LaunchedEffect(uiState.bannerMessage) {
                     val msg = uiState.bannerMessage
@@ -102,7 +97,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         bottomBar = {
-                            FloatingGlassBottomBar(
+                            PulseNavigationBar(
                                 selectedTab = uiState.selectedTab,
                                 activeDownloadCount = activeCount,
                                 onSelectTab = viewModel::selectTab
@@ -112,8 +107,7 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .statusBarsPadding()
-                                .padding(top = innerPadding.calculateTopPadding() * 0f)
+                                .padding(innerPadding)
                         ) {
                             // Motion-graphics shared-axis transition across screens
                             AnimatedContent(
@@ -137,45 +131,48 @@ class MainActivity : ComponentActivity() {
                                 label = "mainNavTransition"
                             ) { tab ->
                                 when (tab) {
-                                    MainTab.HOME -> HomeSearchScreen(
+                                    MainTab.HOME -> HomeLinkScreen(
                                         uiState = uiState,
-                                        recentSearches = recentSearches,
                                         onPrivacyClick = viewModel::openPrivacyPolicy,
-                                        onSetInputMode = viewModel::setInputMode,
-                                        onQueryChange = viewModel::updateQueryInput,
+                                        onLinkChange = viewModel::updateLinkInput,
                                         onPasteClipboard = viewModel::pasteUrlFromClipboard,
-                                        onSubmitQuery = viewModel::submitCurrentInput,
-                                        onSelectPlatform = viewModel::selectSearchPlatform,
-                                        onQuickSelectItem = viewModel::onQuickResultSelected,
-                                        onDeleteRecent = viewModel::deleteRecentSearch,
-                                        onDeleteMultipleRecent = viewModel::deleteRecentSearches,
-                                        onClearAllRecent = viewModel::clearAllRecentSearches
+                                        onSubmitLink = viewModel::submitLink
                                     )
 
-                                    MainTab.DOWNLOADS -> DownloadsQueueScreen(
-                                        downloads = downloads,
-                                        onPrivacyClick = viewModel::openPrivacyPolicy,
-                                        onCancel = viewModel::cancelDownload,
-                                        onRetry = viewModel::retryDownload,
-                                        onDelete = viewModel::deleteDownload,
-                                        onDeleteMultiple = viewModel::deleteDownloads,
-                                        onPlay = viewModel::playCompleted,
-                                        onShare = viewModel::shareCompleted
-                                    )
+                                    MainTab.DOWNLOADS -> {
+                                        val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+                                        DownloadsQueueScreen(
+                                            downloads = downloads,
+                                            onPrivacyClick = viewModel::openPrivacyPolicy,
+                                            onCancel = viewModel::cancelDownload,
+                                            onRetry = viewModel::retryDownload,
+                                            onDelete = viewModel::deleteDownload,
+                                            onDeleteMultiple = viewModel::deleteDownloads,
+                                            onPlay = viewModel::playCompleted,
+                                            onShare = viewModel::shareCompleted
+                                        )
+                                    }
 
-                                    MainTab.SETTINGS -> SettingsAccountsScreen(
-                                        cookieStatuses = cookieStatuses,
-                                        settings = settings,
-                                        isUpdatingEngine = uiState.isUpdatingYtDlp,
-                                        onPrivacyClick = viewModel::openPrivacyPolicy,
-                                        onSignInPlatform = viewModel::openWebViewLogin,
-                                        onClearPlatform = viewModel::clearCookies,
-                                        onImportCookiesFile = viewModel::importCookiesText,
-                                        onSetConcurrency = viewModel::setMaxConcurrentDownloads,
-                                        onSetWifiOnly = viewModel::setWifiOnly,
-                                        onSetEmbedThumbs = viewModel::setAutoEmbedThumbnails,
-                                        onUpdateEngine = viewModel::updateYtDlpEngine
-                                    )
+                                    MainTab.SETTINGS -> {
+                                        val appUpdate by viewModel.appUpdate.collectAsStateWithLifecycle()
+                                        SettingsAccountsScreen(
+                                            appUpdate = appUpdate,
+                                            onCheckAppUpdate = viewModel::checkAppUpdate,
+                                            onInstallAppUpdate = viewModel::installAppUpdate,
+                                            cookieStatuses = cookieStatuses,
+                                            settings = settings,
+                                            isUpdatingEngine = uiState.isUpdatingYtDlp,
+                                            onPrivacyClick = viewModel::openPrivacyPolicy,
+                                            onSignInPlatform = viewModel::openWebViewLogin,
+                                            onClearPlatform = viewModel::clearCookies,
+                                            onImportCookiesFile = viewModel::importCookiesText,
+                                            onSetConcurrency = viewModel::setMaxConcurrentDownloads,
+                                            onSetDownloadFolder = viewModel::setDownloadFolder,
+                                            onSetWifiOnly = viewModel::setWifiOnly,
+                                            onSetEmbedThumbs = viewModel::setAutoEmbedThumbnails,
+                                            onUpdateEngine = viewModel::updateYtDlpEngine
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -248,26 +245,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Custom Animated Fetch / Search Loading Overlay
-                    AnimatedVisibility(
-                        visible = uiState.isBusyExtracting,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(180))
-                    ) {
-                        CustomFetchOverlay(
-                            statusText = uiState.busyStatusText,
-                            onCancel = viewModel::cancelActiveFetch
-                        )
+                    if (uiState.isBusyExtracting) {
+                        MediaFetchDialog(uiState.busyStatusText, viewModel::cancelActiveFetch)
                     }
 
-                    // Custom Animated PulseTube Engine Warmup Splash Screen
-                    AnimatedVisibility(
-                        visible = !isEngineReady,
-                        enter = fadeIn(tween(120)),
-                        exit = fadeOut(tween(320))
-                    ) {
-                        CustomPulseSplashScreen()
-                    }
                 }
             }
         }

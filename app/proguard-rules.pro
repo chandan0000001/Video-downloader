@@ -7,3 +7,8 @@
 -keepclassmembers class * {
     @kotlinx.serialization.Serializable <fields>;
 }
+
+# Rhino's optional JVM scripting and optimizer integrations are unavailable on Android.
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+-dontwarn jdk.dynalink.**

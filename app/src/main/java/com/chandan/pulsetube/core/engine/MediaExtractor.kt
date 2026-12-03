@@ -1,5 +1,7 @@
 package com.chandan.pulsetube.core.engine
 
+import android.os.SystemClock
+import android.util.Log
 import com.chandan.pulsetube.core.cookies.CookieVault
 import com.chandan.pulsetube.core.error.MediaRestrictionClassifier
 import com.chandan.pulsetube.core.model.AudioBitrateOption
@@ -10,14 +12,21 @@ import com.chandan.pulsetube.core.model.MediaPreview
 import com.chandan.pulsetube.core.model.PlaylistEntry
 import com.chandan.pulsetube.core.model.RestrictionNotice
 import com.chandan.pulsetube.core.model.RestrictionType
-import com.chandan.pulsetube.core.model.SearchResultItem
 import com.chandan.pulsetube.core.model.VideoFormatOption
 import com.chandan.pulsetube.core.url.MediaUrlValidator
 import com.chandan.pulsetube.core.url.ParsedMediaLink
-import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.yausername.youtubedl_android.YoutubeDLResponse
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,18 +40,25 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.ConnectionPool
-import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-class MediaExtractor(
-    private val cookieVault: CookieVault
+internal class MediaExtractor(
+    private val cookieVault: CookieVault,
+    cacheDirectory: File,
+    private val awaitEngineReady: suspend () -> Unit
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    val ytDlpCacheDir = File(cacheDirectory, "yt-dlp").absolutePath
+    private val youtubeInfo = YouTubePreviewInfo(SystemClock::elapsedRealtime)
+    private val newPipeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(3))
 
-    // 10-minute in-memory preview cache so clicking Audio / Video on recent items is instant (0 ms)
+    internal fun getYouTubeInfo(url: String, authenticated: Boolean): String? = youtubeInfo.get(url, authenticated)
+    internal fun clearYouTubeInfo() = youtubeInfo.clear()
+
     private val previewCache = object : LinkedHashMap<String, Pair<Long, MediaPreview>>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, MediaPreview>>?): Boolean {
             return size > 30
@@ -52,7 +68,7 @@ class MediaExtractor(
     @Synchronized
     private fun getCachedPreview(key: String): MediaPreview? {
         val entry = previewCache[key] ?: return null
-        if (System.currentTimeMillis() - entry.first > 10L * 60L * 1000L) {
+        if (System.currentTimeMillis() - entry.first > 5L * 60L * 1000L) {
             previewCache.remove(key)
             return null
         }
@@ -65,77 +81,49 @@ class MediaExtractor(
     }
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .dispatcher(Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 12
-        })
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
         .build()
 
-    suspend fun searchMedia(query: String, platformFilter: MediaPlatform = MediaPlatform.YOUTUBE_MUSIC): Result<List<SearchResultItem>> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val cleanQuery = query.trim()
-                require(cleanQuery.isNotEmpty()) { "Enter a song or video name to search." }
+    val directDownloader = DirectMediaDownloader(httpClient)
+    private val publicPreviewClient = httpClient.newBuilder()
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
 
-                // Fast pure-Kotlin NewPipe search (~0.4s, zero Python startup delay)
-                val fastResults = runCatching {
-                    FastYouTubeEngine.search(httpClient, cleanQuery, platformFilter)
-                }.getOrNull()
-                if (!fastResults.isNullOrEmpty()) {
-                    return@runCatching fastResults
-                }
-
-                val searchExpr = if (platformFilter == MediaPlatform.YOUTUBE_MUSIC) {
-                    "ytsearch8:$cleanQuery official audio"
-                } else {
-                    "ytsearch8:$cleanQuery"
-                }
-
-                val req = YoutubeDLRequest(searchExpr).apply {
-                    addOption("--dump-single-json")
-                    addOption("--flat-playlist")
-                    addOption("--no-warnings")
-                    addOption("--ignore-config")
-                    addOption("--socket-timeout", "12")
-                }
-
-                val resp = YoutubeDL.getInstance().execute(req, "search_${System.currentTimeMillis()}", null)
-                val root = json.parseToJsonElement(resp.out).jsonObject
-                val entries = root["entries"]?.jsonArray ?: JsonArray(emptyList())
-
-                entries.mapIndexedNotNull { _, el ->
-                    val obj = el.jsonObject
-                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
-                    val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: "Track $id"
-                    val uploader = obj["uploader"]?.jsonPrimitive?.contentOrNull
-                        ?: obj["channel"]?.jsonPrimitive?.contentOrNull
-                        ?: platformFilter.displayName
-                    val dur = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
-                    val thumb = pickThumbnail(obj) ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
-                    val watchUrl = if (platformFilter == MediaPlatform.YOUTUBE_MUSIC) {
-                        "https://music.youtube.com/watch?v=$id"
-                    } else {
-                        "https://www.youtube.com/watch?v=$id"
-                    }
-                    SearchResultItem(
-                        id = id,
-                        title = title,
-                        subtitle = "$uploader • ${platformFilter.displayName}",
-                        durationText = formatDuration(dur),
-                        platformName = platformFilter.name,
-                        url = watchUrl,
-                        thumbnailUrl = thumb
-                    )
-                }
-            }
+    private suspend fun <T> tryNewPipe(timeoutMs: Long = 9_000L, block: () -> T): T? {
+        // The synchronous extractor can still be unwinding after its network call is interrupted.
+        val operation = newPipeScope.async { runInterruptible(block = block) }
+        return try {
+            withTimeoutOrNull(timeoutMs) { operation.await() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            operation.cancel()
         }
+    }
 
-    suspend fun extractPreview(rawInput: String): ExtractionOutcome = withContext(Dispatchers.IO) {
-        when (val parsed = MediaUrlValidator.parseLink(rawInput)) {
+    suspend fun extractPreview(
+        rawInput: String,
+        useCache: Boolean = true,
+        onStatus: (String) -> Unit = {}
+    ): ExtractionOutcome = withContext(Dispatchers.IO) {
+        val parsed = MediaUrlValidator.parseLink(rawInput)
+        val key = when (parsed) {
+            is ParsedMediaLink.YouTubeVideo -> parsed.canonicalUrl
+            is ParsedMediaLink.YouTubePlaylist -> parsed.canonicalUrl
+            is ParsedMediaLink.InstagramMedia -> parsed.canonicalUrl
+            is ParsedMediaLink.InstagramProfile -> parsed.canonicalUrl
+            is ParsedMediaLink.InstagramAudio -> parsed.canonicalUrl
+            is ParsedMediaLink.TwitterStatus -> parsed.canonicalUrl
+            else -> null
+        }
+        if (useCache && key != null) {
+            getCachedPreview(key)?.let { return@withContext ExtractionOutcome.Success(it) }
+        }
+        val outcome = when (parsed) {
             is ParsedMediaLink.Unsupported -> ExtractionOutcome.Error(parsed.reason)
 
             is ParsedMediaLink.InstagramLive -> ExtractionOutcome.Blocked(
@@ -149,23 +137,21 @@ class MediaExtractor(
 
             is ParsedMediaLink.YouTubeVideo -> {
                 val platform = if (parsed.isMusic) MediaPlatform.YOUTUBE_MUSIC else MediaPlatform.YOUTUBE
-                getCachedPreview(parsed.canonicalUrl)?.let { return@withContext ExtractionOutcome.Success(it) }
-
-                when (val fast = FastYouTubeEngine.extractPreview(httpClient, parsed.canonicalUrl, platform)) {
-                    is FastYouTubeResult.Success -> {
-                        putCachedPreview(parsed.canonicalUrl, fast.preview)
-                        ExtractionOutcome.Success(fast.preview)
-                    }
+                val started = SystemClock.elapsedRealtime()
+                val fast = tryNewPipe(timeoutMs = 5_000L) {
+                    FastYouTubeEngine.extractPreview(publicPreviewClient, parsed.canonicalUrl, platform)
+                }
+                when (fast) {
+                    is FastYouTubeResult.Success -> ExtractionOutcome.Success(fast.preview)
                     is FastYouTubeResult.LiveBlocked -> ExtractionOutcome.Blocked(fast.notice)
-                    is FastYouTubeResult.FallbackToYtDlp -> {
+                    is FastYouTubeResult.FallbackToYtDlp, null -> {
+                        Log.i("MediaExtractor", "YouTube preview falling back after ${SystemClock.elapsedRealtime() - started}ms")
                         extractWithAuthFallback(
                             url = parsed.canonicalUrl,
                             platform = platform,
-                            isPlaylist = false,
-                            isStoryOrHighlight = false
-                        ).also { out ->
-                            if (out is ExtractionOutcome.Success) putCachedPreview(parsed.canonicalUrl, out.preview)
-                        }
+                            isStoryOrHighlight = false,
+                            onStatus = onStatus
+                        )
                     }
                 }
             }
@@ -177,7 +163,6 @@ class MediaExtractor(
             is ParsedMediaLink.InstagramAudio -> extractWithAuthFallback(
                 url = parsed.canonicalUrl,
                 platform = MediaPlatform.INSTAGRAM,
-                isPlaylist = false,
                 isStoryOrHighlight = false,
                 audioOnlyHint = true
             )
@@ -194,24 +179,33 @@ class MediaExtractor(
                 )
             }
         }
+        currentCoroutineContext().ensureActive()
+        if (key != null && outcome is ExtractionOutcome.Success && !outcome.preview.usedLocalCookies) {
+            putCachedPreview(key, outcome.preview)
+        }
+        outcome
     }
 
-    private fun extractYouTubePlaylist(canonicalUrl: String): ExtractionOutcome {
+    private suspend fun extractYouTubePlaylist(canonicalUrl: String): ExtractionOutcome {
         return try {
+            val cookieFile = cookieVault.getCookieFile(MediaPlatform.YOUTUBE)
             val req = YoutubeDLRequest(canonicalUrl).apply {
                 addOption("--dump-single-json")
                 addOption("--flat-playlist")
                 addOption("--playlist-end", "35")
+                addOption("--socket-timeout", "12")
+                addOption("--extractor-retries", "1")
                 addOption("--no-warnings")
                 addOption("--ignore-config")
             }
-            cookieVault.getCookieFile(MediaPlatform.YOUTUBE)?.let {
+            cookieFile?.let {
                 req.addOption("--cookies", it.absolutePath)
             }
-            val resp = YoutubeDL.getInstance().execute(req, "pl_${System.currentTimeMillis()}", null)
+            awaitEngineReady()
+            val resp = executeYtDlp(req, "pl_${UUID.randomUUID()}", startupTimeoutMs = 28_000L)
             val root = json.parseToJsonElement(resp.out).jsonObject
             val entries = root["entries"]?.jsonArray?.mapIndexedNotNull { index, item ->
-                val obj = item.jsonObject
+                val obj = item as? JsonObject ?: return@mapIndexedNotNull null
                 val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
                 val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: "Video ${index + 1}"
                 val dur = obj["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
@@ -247,10 +241,12 @@ class MediaExtractor(
                     videoFormats = defaultVideoOptions(0L),
                     audioBitrates = defaultAudioOptions(0L),
                     playlistEntries = entries,
-                    isPlaylist = true
+                    isPlaylist = true,
+                    usedLocalCookies = cookieFile != null
                 )
             )
-        } catch (t: Throwable) {
+        } catch (t: Exception) {
+            if (t is CancellationException) throw t
             handleExtractionError(
                 rawError = t.message,
                 platform = MediaPlatform.YOUTUBE,
@@ -261,7 +257,7 @@ class MediaExtractor(
         }
     }
 
-    private fun extractTwitter(username: String, statusId: String, canonicalUrl: String): ExtractionOutcome {
+    private suspend fun extractTwitter(username: String, statusId: String, canonicalUrl: String): ExtractionOutcome {
         // Strategy 1: Fast vxtwitter / fxtwitter public JSON endpoints (no cookies required)
         val fastPreview = tryFetchVxOrFxTwitter(username, statusId, canonicalUrl)
         if (fastPreview != null) {
@@ -272,7 +268,6 @@ class MediaExtractor(
         return extractWithAuthFallback(
             url = canonicalUrl,
             platform = MediaPlatform.TWITTER,
-            isPlaylist = false,
             isStoryOrHighlight = false
         )
     }
@@ -288,7 +283,7 @@ class MediaExtractor(
                     .url(endpoint)
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
                     .build()
-                httpClient.newCall(req).execute().use { resp ->
+                publicPreviewClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
                     val body = resp.body?.string().orEmpty()
                     if (body.isBlank()) return@use
@@ -333,7 +328,7 @@ class MediaExtractor(
                                         label = "Original Quality MP4",
                                         techDetail = "Direct X CDN",
                                         estimatedSizeText = "Best",
-                                        formatSelector = "best",
+                                        formatSelector = "best[ext=mp4]/bestvideo+bestaudio/best",
                                         badge = "ORIG",
                                         height = 1080,
                                         directVideoUrl = firstVidUrl,
@@ -381,7 +376,7 @@ class MediaExtractor(
                                         label = "Original Quality MP4",
                                         techDetail = "Direct X CDN",
                                         estimatedSizeText = "Best",
-                                        formatSelector = "best",
+                                        formatSelector = "best[ext=mp4]/bestvideo+bestaudio/best",
                                         badge = "ORIG",
                                         height = 1080,
                                         directVideoUrl = firstVidUrl,
@@ -418,7 +413,7 @@ class MediaExtractor(
                 .url(canonicalUrl)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            publicPreviewClient.newCall(req).execute().use { resp ->
                 val html = resp.body?.string().orEmpty()
                 val imgMatch = Regex("<meta\\s+property=[\"']og:image[\"']\\s+content=[\"']([^\"']+)[\"']").find(html)
                     ?: Regex("content=[\"']([^\"']+)[\"']\\s+property=[\"']og:image[\"']").find(html)
@@ -446,7 +441,7 @@ class MediaExtractor(
         }
     }
 
-    private fun extractInstagramMedia(
+    private suspend fun extractInstagramMedia(
         category: String,
         identifier: String,
         canonicalUrl: String,
@@ -455,9 +450,12 @@ class MediaExtractor(
         // For public Posts & Reels, try fast embed extraction first (~0.3s, no Python spawn);
         // Stories/Highlights or restricted reels seamlessly fall back to yt-dlp (+ cookies).
         if (!isStoryOrHighlight && category in setOf("p", "reel", "reels", "tv")) {
-            val embedPreview = tryInstagramEmbed(identifier, canonicalUrl)
+            val embedPreview = try {
+                tryInstagramEmbed(identifier, canonicalUrl)
+            } catch (e: MediaHttpException) {
+                return ExtractionOutcome.Error(e.message ?: rateLimitMessage)
+            }
             if (embedPreview != null) {
-                putCachedPreview(canonicalUrl, embedPreview)
                 return ExtractionOutcome.Success(embedPreview)
             }
         }
@@ -465,75 +463,22 @@ class MediaExtractor(
         return extractWithAuthFallback(
             url = canonicalUrl,
             platform = MediaPlatform.INSTAGRAM,
-            isPlaylist = false,
             isStoryOrHighlight = isStoryOrHighlight
         )
     }
 
     private fun tryInstagramEmbed(shortcode: String, canonicalUrl: String): MediaPreview? {
         return try {
-            val embedUrl = "https://www.instagram.com/p/$shortcode/embed/captioned/"
+            val embedUrl = "https://www.instagram.com/p/$shortcode/embed/"
             val req = Request.Builder()
                 .url(embedUrl)
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36")
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            publicPreviewClient.newCall(req).execute().use { resp ->
+                if (resp.code == 429) throw MediaHttpException(resp.code, resp.header("Retry-After"))
                 if (!resp.isSuccessful) return null
                 val html = resp.body?.string().orEmpty()
-                val rawHtml = html
-                // Parse mixed IG sidecar slides cleanly: find GraphVideo nodes vs GraphImage nodes, avoiding duplicating a video's cover thumbnail as a photo
-                val items = mutableListOf<CarouselItem>()
-                val videoCoverUrls = mutableSetOf<String>()
-
-                val nodeRegex = Regex("\"__typename\":\"(GraphVideo|GraphImage)\"[\\s\\S]{0,2000}?\"display_url\":\"(https:[^\"]+)\"(?:[\\s\\S]{0,1200}?\"video_url\":\"(https:[^\"]+)\")?")
-                nodeRegex.findAll(rawHtml).forEach { match ->
-                    val type = match.groupValues[1]
-                    val dispUrl = match.groupValues[2].replace("\\u0026", "&").replace("\\/", "/")
-                    val vidUrl = match.groupValues.getOrNull(3).orEmpty().replace("\\u0026", "&").replace("\\/", "/")
-                    if (type == "GraphVideo" && vidUrl.isNotBlank() && MediaUrlValidator.isSafeExternalUrl(vidUrl)) {
-                        videoCoverUrls += dispUrl
-                        val thumb = dispUrl.takeIf { MediaUrlValidator.isSafeExternalUrl(it) }
-                        if (items.none { it.url == vidUrl }) {
-                            items += CarouselItem(items.size, vidUrl, isVideo = true, thumbnailUrl = thumb)
-                        }
-                    } else if (type == "GraphImage" && MediaUrlValidator.isSafeExternalUrl(dispUrl)) {
-                        if (dispUrl !in videoCoverUrls && items.none { it.url == dispUrl }) {
-                            items += CarouselItem(items.size, dispUrl, isVideo = false, thumbnailUrl = dispUrl)
-                        }
-                    }
-                }
-
-                // Fallback regex scan if IG changed typename layout, still merging videos + standalone photos
-                if (items.isEmpty()) {
-                    val videoMatches = Regex("\"video_url\":\"(https:[^\"]+)\"").findAll(rawHtml)
-                        .map { it.groupValues[1].replace("\\u0026", "&").replace("\\/", "/") }
-                        .distinct()
-                        .toList()
-                    val imgMatches = Regex("\"display_url\":\"(https:[^\"]+)\"").findAll(rawHtml)
-                        .map { it.groupValues[1].replace("\\u0026", "&").replace("\\/", "/") }
-                        .distinct()
-                        .toList()
-
-                    videoMatches.forEach { vUrl ->
-                        if (MediaUrlValidator.isSafeExternalUrl(vUrl)) {
-                            items += CarouselItem(items.size, vUrl, isVideo = true, thumbnailUrl = imgMatches.firstOrNull())
-                        }
-                    }
-                    // If single video + matching cover, don't duplicate thumbnail; only include extra distinct photos when multiple photos exist or no videos exist
-                    if (videoMatches.isEmpty()) {
-                        imgMatches.forEach { iUrl ->
-                            if (MediaUrlValidator.isSafeExternalUrl(iUrl)) {
-                                items += CarouselItem(items.size, iUrl, isVideo = false, thumbnailUrl = iUrl)
-                            }
-                        }
-                    } else if (imgMatches.size > videoMatches.size) {
-                        imgMatches.drop(videoMatches.size).forEach { iUrl ->
-                            if (MediaUrlValidator.isSafeExternalUrl(iUrl)) {
-                                items += CarouselItem(items.size, iUrl, isVideo = false, thumbnailUrl = iUrl)
-                            }
-                        }
-                    }
-                }
+                val items = parseInstagramMedia(html)
                 if (items.isEmpty()) return null
 
                 val hasVideo = items.any { it.isVideo }
@@ -553,7 +498,7 @@ class MediaExtractor(
                             label = "Original IG Video",
                             techDetail = "Direct IG CDN • MP4",
                             estimatedSizeText = "Original",
-                            formatSelector = "best",
+                            formatSelector = "best[ext=mp4]/bestvideo+bestaudio/best",
                             badge = "ORIG",
                             height = 1080,
                             directVideoUrl = firstVidUrl,
@@ -566,34 +511,72 @@ class MediaExtractor(
                     directBestAudioExt = if (firstVidUrl != null) "mp4" else null
                 )
             }
+        } catch (e: MediaHttpException) {
+            throw e
         } catch (_: Exception) {
             null
         }
     }
 
-    /**
-     * Core Try-Anonymous-First -> Auto-Retry-With-Local-Cookies -> AuthRequired Prompt flow.
-     */
-    private fun extractWithAuthFallback(
+    private fun parseInstagramMedia(html: String): List<CarouselItem> {
+        val text = html.replace("\\\"", "\"")
+        val typePattern = Regex(""""__typename"\s*:\s*"(GraphVideo|GraphImage|GraphSidecar)"""")
+        val urlPattern = Regex(""""(display_url|video_url)"\s*:\s*"(https:[^"]+)"""")
+        fun urls(data: String): List<Pair<String, String>> = urlPattern.findAll(data).mapNotNull { match ->
+            val url = match.groupValues[2].replace("\\u0026", "&").replace("\\/", "/")
+            url.takeIf(MediaUrlValidator::isSafeExternalUrl)?.let { match.groupValues[1] to it }
+        }.toList()
+
+        val nodes = typePattern.findAll(text).toList()
+        if (nodes.isNotEmpty()) {
+            val items = nodes.mapIndexedNotNull { idx, node ->
+                val end = minOf(nodes.getOrNull(idx + 1)?.range?.first ?: text.length, node.range.last + 5000)
+                val links = urls(text.substring(node.range.last + 1, end))
+                val thumbnail = links.firstOrNull { it.first == "display_url" }?.second
+                when (node.groupValues[1]) {
+                    "GraphVideo" -> {
+                        val video = links.firstOrNull { it.first == "video_url" }?.second ?: return emptyList()
+                        CarouselItem(idx, video, true, thumbnail)
+                    }
+                    "GraphImage" -> thumbnail?.let { CarouselItem(idx, it, false, it) } ?: return emptyList()
+                    else -> null
+                }
+            }
+            if (items.isNotEmpty()) return items.distinctBy { it.url }.mapIndexed { idx, item -> item.copy(index = idx) }
+        }
+        val links = urls(text)
+        val videos = links.filter { it.first == "video_url" }.map { it.second }.distinct()
+        val images = links.filter { it.first == "display_url" }.map { it.second }.distinct()
+        return when {
+            videos.size == 1 && images.size <= 1 -> listOf(CarouselItem(0, videos.single(), true, images.firstOrNull()))
+            videos.isEmpty() && images.size == 1 -> listOf(CarouselItem(0, images.single(), false, images.single()))
+            else -> emptyList()
+        }
+    }
+
+    private suspend fun extractWithAuthFallback(
         url: String,
         platform: MediaPlatform,
-        isPlaylist: Boolean,
         isStoryOrHighlight: Boolean,
-        audioOnlyHint: Boolean = false
+        audioOnlyHint: Boolean = false,
+        onStatus: (String) -> Unit = {}
     ): ExtractionOutcome {
         val savedCookieFile = cookieVault.getCookieFile(platform)
 
         // Attempt 1: If IG Story/Highlight and we already have cookies, use them straightaway; otherwise try anonymous first!
         val firstPassUsesCookies = isStoryOrHighlight && savedCookieFile != null
         val firstAttempt = runCatching {
-            fetchYtDlpPreview(url, platform, if (firstPassUsesCookies) savedCookieFile else null, audioOnlyHint)
+            fetchYtDlpPreview(url, platform, if (firstPassUsesCookies) savedCookieFile else null, audioOnlyHint, onStatus)
         }
 
         if (firstAttempt.isSuccess) {
             return ExtractionOutcome.Success(firstAttempt.getOrThrow())
         }
 
-        val firstErr = firstAttempt.exceptionOrNull()?.message
+        val firstFailure = firstAttempt.exceptionOrNull()
+        if (firstFailure is CancellationException) throw firstFailure
+        val firstErr = firstFailure?.message
+        if (isRateLimited(firstErr)) return ExtractionOutcome.Error(rateLimitMessage)
         val firstNotice = MediaRestrictionClassifier.classify(
             rawError = firstErr,
             platform = platform,
@@ -607,14 +590,17 @@ class MediaExtractor(
         }
 
         // Attempt 2: Anonymous failed on an auth-gated resource, and user has saved cookies locally -> auto-retry!
-        if (!firstPassUsesCookies && savedCookieFile != null) {
+        if (!firstPassUsesCookies && savedCookieFile != null && firstNotice?.type?.canRetryWithLogin == true) {
             val secondAttempt = runCatching {
-                fetchYtDlpPreview(url, platform, savedCookieFile, audioOnlyHint)
+                fetchYtDlpPreview(url, platform, savedCookieFile, audioOnlyHint, onStatus)
             }
             if (secondAttempt.isSuccess) {
                 return ExtractionOutcome.Success(secondAttempt.getOrThrow())
             }
-            val secondErr = secondAttempt.exceptionOrNull()?.message
+            val secondFailure = secondAttempt.exceptionOrNull()
+            if (secondFailure is CancellationException) throw secondFailure
+            val secondErr = secondFailure?.message
+            if (isRateLimited(secondErr)) return ExtractionOutcome.Error(rateLimitMessage)
             val secondNotice = MediaRestrictionClassifier.classify(
                 rawError = secondErr,
                 platform = platform,
@@ -637,6 +623,9 @@ class MediaExtractor(
 
         // No saved cookies yet -> prompt user cleanly if login can unlock this
         if (firstNotice != null) {
+            if (firstPassUsesCookies && firstNotice.type == RestrictionType.COOKIE_EXPIRED) {
+                cookieVault.markSessionExpired(platform)
+            }
             return if (firstNotice.type.canRetryWithLogin) {
                 ExtractionOutcome.AuthRequired(firstNotice, url)
             } else {
@@ -659,25 +648,64 @@ class MediaExtractor(
         return ExtractionOutcome.Error(cleanErrorMessage(firstErr))
     }
 
-    private fun fetchYtDlpPreview(
+    private suspend fun fetchYtDlpPreview(
         url: String,
         platform: MediaPlatform,
         cookieFile: File?,
-        audioOnlyHint: Boolean
+        audioOnlyHint: Boolean,
+        onStatus: (String) -> Unit
     ): MediaPreview {
-        val req = YoutubeDLRequest(url).apply {
-            addOption("--dump-single-json")
-            addOption("--no-playlist")
-            addOption("--no-warnings")
-            addOption("--ignore-config")
-            addOption("--socket-timeout", "15")
-            if (cookieFile != null && cookieFile.exists()) {
-                addOption("--cookies", cookieFile.absolutePath)
+        val isYouTube = platform == MediaPlatform.YOUTUBE || platform == MediaPlatform.YOUTUBE_MUSIC
+        awaitEngineReady()
+        val started = SystemClock.elapsedRealtime()
+
+        suspend fun readInfo(quick: Boolean): Pair<YoutubeDLResponse, JsonObject> {
+            val request = YoutubeDLRequest(url).apply {
+                addOption("--dump-single-json")
+                addOption("--no-playlist")
+                addOption("--no-warnings")
+                addOption("--ignore-config")
+                addOption("--cache-dir", ytDlpCacheDir)
+                addOption("--socket-timeout", if (quick) "10" else "12")
+                addOption("--extractor-retries", if (quick) "0" else "1")
+                if (quick) {
+                    addOption("--no-check-formats")
+                    addOption("--extractor-args", "youtube:player_client=android_sdkless;skip=hls,dash;player_skip=webpage,configs")
+                }
+                if (cookieFile != null && cookieFile.exists()) {
+                    addOption("--cookies", cookieFile.absolutePath)
+                }
             }
+            val deadline = if (quick) 34_000L else if (isYouTube) 145_000L else 25_000L
+            val response = executeYtDlp(request, "probe_${UUID.randomUUID()}", startupTimeoutMs = deadline)
+            return response to json.parseToJsonElement(response.out).jsonObject
         }
 
-        val resp = YoutubeDL.getInstance().execute(req, "probe_${System.currentTimeMillis()}", null)
-        val root = json.parseToJsonElement(resp.out).jsonObject
+        val preview = if (isYouTube && cookieFile == null) {
+            onStatus("Checking YouTube formats")
+            try {
+                readInfo(quick = true).takeIf { (_, data) ->
+                    hasQuickYouTubeFormats(data)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isRateLimited(e.message)) throw e
+                val reason = when {
+                    e.message?.contains("timed out", ignoreCase = true) == true -> "request timed out"
+                    e is java.io.IOException -> "lookup deadline"
+                    else -> e.javaClass.simpleName
+                }
+                Log.i("MediaExtractor", "Quick YouTube preview needs compatibility lookup ($reason)")
+                null
+            }
+        } else null
+
+        val (resp, root) = preview ?: run {
+            if (isYouTube) onStatus("Checking additional YouTube formats")
+            readInfo(quick = false)
+        }
+        Log.i("MediaExtractor", "${platform.name} yt-dlp preview ready in ${SystemClock.elapsedRealtime() - started}ms")
 
         // Pre-flight live stream / upcoming premiere check
         val isLive = root["is_live"]?.jsonPrimitive?.booleanOrNull == true
@@ -693,41 +721,41 @@ class MediaExtractor(
         val duration = root["duration"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
         val thumb = pickThumbnail(root)
 
-        // Handle multi-item IG / X entries from yt-dlp
-        val entries = root["entries"]?.jsonArray
-        if (entries != null && entries.isNotEmpty()) {
-            val carousel = entries.mapIndexedNotNull { idx, elem ->
-                val itemObj = elem.jsonObject
-                val directUrl = itemObj["url"]?.jsonPrimitive?.contentOrNull
-                val itemThumb = pickThumbnail(itemObj) ?: thumb
-                if (directUrl != null && MediaUrlValidator.isSafeExternalUrl(directUrl)) {
-                    val vcodec = itemObj["vcodec"]?.jsonPrimitive?.contentOrNull ?: "none"
-                    CarouselItem(idx, directUrl, isVideo = vcodec != "none", thumbnailUrl = itemThumb)
-                } else null
+        val formats = root["formats"] as? JsonArray ?: JsonArray(emptyList())
+        val direct = if (!isYouTube && cookieFile == null) progressiveVideo(root) else null
+        val entries = root["entries"] as? JsonArray
+        val carousel = entries?.mapIndexedNotNull { index, entry ->
+            val item = entry as? JsonObject ?: return@mapIndexedNotNull null
+            val imageExt = item["ext"]?.jsonPrimitive?.contentOrNull
+            val imageUrl = item["url"]?.jsonPrimitive?.contentOrNull
+            val video = progressiveVideo(item)
+            when {
+                video != null -> CarouselItem(index, video, isVideo = true, thumbnailUrl = pickThumbnail(item) ?: thumb)
+                imageExt in setOf("jpg", "jpeg", "png", "webp", "avif", "gif") &&
+                    imageUrl != null && MediaUrlValidator.isSafeExternalUrl(imageUrl) ->
+                    CarouselItem(index, imageUrl, isVideo = false, thumbnailUrl = pickThumbnail(item) ?: thumb)
+                else -> null
             }
-            return MediaPreview(
-                url = url,
-                canonicalUrl = url,
-                platform = platform,
-                title = title,
-                uploader = "$uploader • ${platform.displayName}",
-                durationSeconds = duration,
-                durationText = if (duration > 0) formatDuration(duration) else "${entries.size} items",
-                thumbnailUrl = thumb,
-                videoFormats = listOf(
-                    VideoFormatOption("best", "Best Quality MP4", "FFmpeg Auto-Merge", "Auto", "bestvideo+bestaudio/best", "HD", 1080)
-                ),
-                audioBitrates = defaultAudioOptions(duration),
-                carouselItems = carousel,
-                isAudioOnlyPlatform = audioOnlyHint,
-                usedLocalCookies = cookieFile != null
-            )
+        }.orEmpty()
+        if (entries != null && entries.size > 1 && carousel.size != entries.size) {
+            error("Some items in this post are unavailable as downloadable files.")
         }
 
-        val formats = root["formats"]?.jsonArray ?: JsonArray(emptyList())
-        val videoOptions = buildVideoFormatOptions(formats, duration, platform)
-        val audioOptions = defaultAudioOptions(duration)
+        val options = if (carousel.isNotEmpty()) {
+            if (carousel.any { it.isVideo }) listOf(
+                VideoFormatOption("best", "Original quality", "MP4", "Auto", "best")
+            ) else emptyList()
+        } else {
+            buildVideoFormatOptions(formats, duration, platform).map { option ->
+                if (direct != null) option.copy(techDetail = "MP4", directVideoUrl = direct, directVideoExt = "mp4")
+                else option
+            }
+        }
 
+        if (isYouTube && entries == null && formats.isNotEmpty()) {
+            val retained = youtubeInfo.store(url, cookieFile != null, resp.out)
+            Log.i("MediaExtractor", "YouTube preview metadata retained: $retained")
+        }
         return MediaPreview(
             url = url,
             canonicalUrl = url,
@@ -735,13 +763,45 @@ class MediaExtractor(
             title = title,
             uploader = "$uploader • ${platform.displayName}",
             durationSeconds = duration,
-            durationText = formatDuration(duration),
+            durationText = if (duration > 0 || entries == null) formatDuration(duration) else "${entries.size} items",
             thumbnailUrl = thumb,
-            videoFormats = videoOptions,
-            audioBitrates = audioOptions,
-            isAudioOnlyPlatform = audioOnlyHint || videoOptions.isEmpty(),
-            usedLocalCookies = cookieFile != null
+            videoFormats = options,
+            audioBitrates = if (carousel.isEmpty() || carousel.any { it.isVideo }) defaultAudioOptions(duration) else emptyList(),
+            carouselItems = carousel,
+            isAudioOnlyPlatform = audioOnlyHint || options.isEmpty(),
+            usedLocalCookies = cookieFile != null,
+            directBestAudioUrl = direct ?: carousel.firstOrNull { it.isVideo }?.url,
+            directBestAudioExt = if (direct != null || carousel.any { it.isVideo }) "mp4" else null
         )
+    }
+
+    private fun hasQuickYouTubeFormats(info: JsonObject): Boolean {
+        val formats = (info["formats"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+        val hasVideo = formats.any { format ->
+            format["vcodec"]?.jsonPrimitive?.contentOrNull?.let { it != "none" } == true
+        }
+        val hasAudio = formats.any { format ->
+            format["acodec"]?.jsonPrimitive?.contentOrNull?.let { it != "none" } == true
+        }
+        return hasVideo && hasAudio
+    }
+
+    private fun progressiveVideo(info: JsonObject): String? {
+        fun isMuxedMp4(format: JsonObject): Boolean {
+            val protocol = format["protocol"]?.jsonPrimitive?.contentOrNull
+            val headers = format["http_headers"] as? JsonObject
+            val needsHeaders = headers?.keys?.any {
+                it.equals("Cookie", true) || it.equals("Authorization", true) ||
+                    it.equals("Referer", true) || it.equals("Origin", true)
+            } == true
+            return !needsHeaders && protocol in setOf("https", "http") &&
+                format["ext"]?.jsonPrimitive?.contentOrNull == "mp4" &&
+                format["vcodec"]?.jsonPrimitive?.contentOrNull?.let { it != "none" } == true &&
+                format["acodec"]?.jsonPrimitive?.contentOrNull?.let { it != "none" } == true
+        }
+        val selected = if (isMuxedMp4(info)) info else (info["formats"] as? JsonArray)
+            ?.asReversed()?.filterIsInstance<JsonObject>()?.firstOrNull(::isMuxedMp4)
+        return selected?.get("url")?.jsonPrimitive?.contentOrNull?.takeIf(MediaUrlValidator::isSafeExternalUrl)
     }
 
     private fun buildVideoFormatOptions(
@@ -756,7 +816,7 @@ class MediaExtractor(
                     label = "Original / Best HD",
                     techDetail = "FFmpeg Auto-Merge • MP4",
                     estimatedSizeText = estimateSizeText(durationSeconds, 3500),
-                    formatSelector = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best",
+                    formatSelector = "best[ext=mp4]/bestvideo+bestaudio/best",
                     badge = "BEST",
                     height = 1080
                 )
@@ -783,11 +843,11 @@ class MediaExtractor(
         )
 
         val matched = targets.filter { (tier, _) ->
-            availableTiers.isEmpty() || tier in availableTiers || availableTiers.any { it >= tier }
+            tier in availableTiers
         }.map { (tier, meta) ->
             val sizeBytes = estimateHeightBytes(formats, tier, durationSeconds)
-            val dimCap = VideoResolutionTier.maxDimForTier(tier)
-            val selector = "bestvideo[width<=$dimCap][height<=$dimCap][ext=mp4]+bestaudio[ext=m4a]/bestvideo[width<=$dimCap][height<=$dimCap]+bestaudio/best[height<=$tier]/best"
+
+            val selector = VideoResolutionTier.formatSelector(tier)
             VideoFormatOption(
                 resolution = "${tier}p",
                 label = meta.first,
@@ -801,7 +861,7 @@ class MediaExtractor(
 
         return matched.ifEmpty {
             listOf(
-                VideoFormatOption("720p", "720p HD", "MP4 Auto", "Auto", "bestvideo[height<=720]+bestaudio/best", null, 720)
+                VideoFormatOption("best", "Best available", "Automatic format", "Auto", "bestvideo+bestaudio/best")
             )
         }
     }
@@ -849,10 +909,10 @@ class MediaExtractor(
     }
 
     private fun defaultVideoOptions(durationSeconds: Long): List<VideoFormatOption> = listOf(
-        VideoFormatOption("2160p", "4K 2160p UHD", "Best up to 4K + AAC", estimateSizeText(durationSeconds, 14000), "bestvideo[height<=2160]+bestaudio/best[height<=2160]/best", "UHD", 2160),
-        VideoFormatOption("1080p", "1080p Full HD", "Best up to 1080p + AAC", estimateSizeText(durationSeconds, 4000), "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best", "FHD", 1080),
-        VideoFormatOption("720p", "720p HD", "H.264 + AAC", estimateSizeText(durationSeconds, 2000), "bestvideo[height<=720]+bestaudio/best[height<=720]/best", null, 720),
-        VideoFormatOption("480p", "480p", "Compact MP4", estimateSizeText(durationSeconds, 1000), "bestvideo[height<=480]+bestaudio/best[height<=480]/best", null, 480)
+        VideoFormatOption("2160p", "4K 2160p UHD", "Best up to 4K + AAC", estimateSizeText(durationSeconds, 14000), VideoResolutionTier.formatSelector(2160), "UHD", 2160),
+        VideoFormatOption("1080p", "1080p Full HD", "Best up to 1080p + AAC", estimateSizeText(durationSeconds, 4000), VideoResolutionTier.formatSelector(1080), "FHD", 1080),
+        VideoFormatOption("720p", "720p HD", "H.264 + AAC", estimateSizeText(durationSeconds, 2000), VideoResolutionTier.formatSelector(720), null, 720),
+        VideoFormatOption("480p", "480p", "Compact MP4", estimateSizeText(durationSeconds, 1000), VideoResolutionTier.formatSelector(480), null, 480)
     )
 
     private fun handleExtractionError(
@@ -916,7 +976,13 @@ class MediaExtractor(
         return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
     }
 
+    private val rateLimitMessage = "The media server is limiting requests. Try again later."
+
+    private fun isRateLimited(message: String?): Boolean =
+        message?.contains(Regex("HTTP(?: Error)? 429|too many requests", RegexOption.IGNORE_CASE)) == true
+
     private fun cleanErrorMessage(raw: String?): String {
+        if (isRateLimited(raw)) return rateLimitMessage
         if (raw.isNullOrBlank()) return "Could not extract media from this link."
         return raw.lineSequence()
             .filter { it.contains("ERROR:", ignoreCase = true) || !it.startsWith("[") }

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -88,7 +89,13 @@ fun QualityPickerSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedMode by remember(preview.canonicalUrl) {
-        mutableStateOf(if (preview.videoFormats.isEmpty()) MediaMode.AUDIO else initialMode)
+        mutableStateOf(
+            when {
+                preview.videoFormats.isEmpty() && preview.carouselItems.isNotEmpty() -> MediaMode.VIDEO
+                preview.videoFormats.isEmpty() -> MediaMode.AUDIO
+                else -> initialMode
+            }
+        )
     }
     var selectedVideo by remember(preview.canonicalUrl) {
         mutableStateOf(
@@ -728,13 +735,14 @@ fun QualityPickerSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Primary Gradient CTA Button
-            PressScaleBox(
+            val effectiveMode = if (isPhotoOnly) MediaMode.VIDEO else selectedMode
+            val selectionIsValid = when {
+                preview.isPlaylist -> selectedPlaylistIndices.isNotEmpty()
+                effectiveMode == MediaMode.VIDEO && preview.carouselItems.isNotEmpty() -> selectedCarouselIndices.isNotEmpty()
+                else -> true
+            }
+            GlassButton(
                 onClick = {
-                    if (hasMultipleCarousel && selectedCarouselIndices.isEmpty() && selectedMode == MediaMode.VIDEO) {
-                        return@PressScaleBox
-                    }
-                    val effectiveMode = if (isPhotoOnly) MediaMode.VIDEO else selectedMode
                     onConfirmDownload(
                         effectiveMode,
                         selectedVideo,
@@ -745,41 +753,19 @@ fun QualityPickerSheet(
                         selectedCarouselIndices
                     )
                 },
-                modifier = Modifier.fillMaxWidth()
+                enabled = selectionIsValid,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(PulseColors.Primary, Color(0xFF5A45FF), PulseColors.Secondary)
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                preview.isPlaylist -> "Queue Selected (${selectedPlaylistIndices.size}) to Device"
-                                hasMultipleCarousel && selectedMode == MediaMode.VIDEO -> "Download Selected (${selectedCarouselIndices.size}) to Device"
-                                else -> "Download to Device"
-                            },
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when {
+                        preview.isPlaylist -> "Queue ${selectedPlaylistIndices.size} tracks"
+                        hasMultipleCarousel && effectiveMode == MediaMode.VIDEO -> "Download ${selectedCarouselIndices.size} items"
+                        else -> "Download"
                     }
-                }
+                )
             }
         }
     }

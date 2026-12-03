@@ -4,6 +4,10 @@ import android.content.Context
 import android.util.Log
 import com.chandan.pulsetube.core.model.AudioCodecFormat
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 object NativeFfmpegRunner {
 
@@ -23,7 +27,7 @@ object NativeFfmpegRunner {
         }
     }
 
-    fun mergeVideoAndAudio(
+    suspend fun mergeVideoAndAudio(
         context: Context,
         videoFile: File,
         audioFile: File,
@@ -32,14 +36,14 @@ object NativeFfmpegRunner {
         val startMs = System.currentTimeMillis()
         // Zero-reencode stream copy (with -strict -2 for Opus in MP4); completes in ~0.5-1.5s
         val fastArgs = listOf(
-            "-y",
+            "-y", "-nostdin", "-loglevel", "error",
             "-threads", "4",
             "-i", videoFile.absolutePath,
             "-i", audioFile.absolutePath,
+            "-map", "0:v:0", "-map", "1:a:0",
             "-c:v", "copy",
             "-c:a", "copy",
             "-strict", "-2",
-            "-movflags", "+faststart",
             outputMp4.absolutePath
         )
         val exit1 = runProcess(buildFfmpegCommand(context, fastArgs))
@@ -50,14 +54,14 @@ object NativeFfmpegRunner {
 
         outputMp4.delete()
         val compatArgs = listOf(
-            "-y",
+            "-y", "-nostdin", "-loglevel", "error",
             "-threads", "4",
             "-i", videoFile.absolutePath,
             "-i", audioFile.absolutePath,
+            "-map", "0:v:0", "-map", "1:a:0",
             "-c:v", "copy",
             "-c:a", "aac",
             "-b:a", "192k",
-            "-movflags", "+faststart",
             outputMp4.absolutePath
         )
         val exit2 = runProcess(buildFfmpegCommand(context, compatArgs))
@@ -67,7 +71,7 @@ object NativeFfmpegRunner {
         Log.i("NativeFfmpegRunner", "Compat AAC mux finished in ${System.currentTimeMillis() - startMs}ms")
     }
 
-    fun convertAudio(
+    suspend fun convertAudio(
         context: Context,
         inputAudio: File,
         coverImage: File?,
@@ -76,7 +80,7 @@ object NativeFfmpegRunner {
         bitrateKbps: Int
     ) {
         val startMs = System.currentTimeMillis()
-        val args = mutableListOf("-y", "-threads", "4", "-i", inputAudio.absolutePath)
+        val args = mutableListOf("-y", "-nostdin", "-loglevel", "error", "-threads", "4", "-i", inputAudio.absolutePath)
         val useCover = coverImage != null && coverImage.exists() && codec != AudioCodecFormat.WAV
         if (useCover) {
             args += listOf("-i", coverImage!!.absolutePath)
@@ -102,19 +106,32 @@ object NativeFfmpegRunner {
         args += outputFile.absolutePath
 
         val exit = runProcess(buildFfmpegCommand(context, args))
+        if (exit != 0 && useCover) {
+            convertAudio(context, inputAudio, null, outputFile, codec, bitrateKbps)
+            return
+        }
         if (exit != 0 || !outputFile.exists() || outputFile.length() <= 0L) {
             throw IllegalStateException("FFmpeg audio conversion failed (exit=$exit)")
         }
         Log.i("NativeFfmpegRunner", "Audio conversion (${codec.label}) finished in ${System.currentTimeMillis() - startMs}ms")
     }
 
-    private fun runProcess(pb: ProcessBuilder): Int {
+    private suspend fun runProcess(pb: ProcessBuilder): Int = coroutineScope {
         val proc = pb.start()
-        val output = proc.inputStream.bufferedReader().use { it.readText() }
-        val code = proc.waitFor()
-        if (code != 0) {
-            Log.w("NativeFfmpegRunner", "FFmpeg exit=$code: ${output.takeLast(400)}")
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                proc.destroy()
+            }
         }
-        return code
+        try {
+            val output = proc.inputStream.bufferedReader().use { it.readText() }
+            val code = proc.waitFor()
+            if (code != 0) Log.w("NativeFfmpegRunner", "FFmpeg exit=$code: ${output.takeLast(400)}")
+            code
+        } finally {
+            watcher.cancel()
+        }
     }
 }

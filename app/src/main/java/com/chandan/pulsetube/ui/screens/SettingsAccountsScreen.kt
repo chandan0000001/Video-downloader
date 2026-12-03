@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -33,37 +34,45 @@ import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.chandan.pulsetube.ui.components.GlassButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chandan.pulsetube.core.model.AppSettings
 import com.chandan.pulsetube.core.model.CookieAccountStatus
 import com.chandan.pulsetube.core.model.MediaPlatform
+import com.chandan.pulsetube.core.update.AppUpdateState
 import com.chandan.pulsetube.ui.components.PulseTubeHeader
 import com.chandan.pulsetube.ui.theme.PulseColors
 
 @Composable
-fun SettingsAccountsScreen(
+internal fun SettingsAccountsScreen(
+    appUpdate: AppUpdateState,
+    onCheckAppUpdate: () -> Unit,
+    onInstallAppUpdate: () -> Unit,
     cookieStatuses: Map<MediaPlatform, CookieAccountStatus>,
     settings: AppSettings,
     isUpdatingEngine: Boolean,
@@ -72,12 +81,19 @@ fun SettingsAccountsScreen(
     onClearPlatform: (MediaPlatform) -> Unit,
     onImportCookiesFile: (MediaPlatform, String) -> Unit,
     onSetConcurrency: (Int) -> Unit,
+    onSetDownloadFolder: (Uri?) -> Unit,
     onSetWifiOnly: (Boolean) -> Unit,
     onSetEmbedThumbs: (Boolean) -> Unit,
     onUpdateEngine: () -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var showSupport by rememberSaveable { mutableStateOf(false) }
     var importTargetPlatform by remember { mutableStateOf(MediaPlatform.INSTAGRAM) }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) onSetDownloadFolder(uri)
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -94,7 +110,7 @@ fun SettingsAccountsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(PulseColors.Surface),
-        contentPadding = PaddingValues(bottom = 110.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
             PulseTubeHeader(onPrivacyClick = onPrivacyClick)
@@ -109,35 +125,6 @@ fun SettingsAccountsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-
-                // 100% Client-Side Shield Banner
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = PulseColors.SuccessContainer,
-                    border = BorderStroke(1.dp, PulseColors.Success.copy(alpha = 0.35f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = PulseColors.OnSuccessContainer,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "100% Client-Side: Downloads & logins stay strictly on your phone.",
-                            color = PulseColors.OnSuccessContainer,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
                     text = "Connected Accounts (Optional)",
@@ -203,35 +190,34 @@ fun SettingsAccountsScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Storage Folder Info
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     color = PulseColors.SurfaceCard,
                     border = BorderStroke(1.dp, PulseColors.OutlineVariant)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Folder,
-                            contentDescription = null,
-                            tint = PulseColors.Secondary
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Download Storage Folders",
-                                color = PulseColors.OnSurface,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "/Movies/${settings.downloadSubfolder}  •  /Music/${settings.downloadSubfolder}",
-                                color = PulseColors.OnSurfaceVariant,
-                                fontSize = 12.sp
-                            )
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Folder, contentDescription = null, tint = PulseColors.Secondary)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("Download folder", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    settings.downloadTreeLabel ?: "Default · Movies, Music, and Pictures / ${settings.downloadSubfolder}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GlassButton(outlined = true, onClick = { folderPicker.launch(settings.downloadTreeUri?.let(Uri::parse)) }) {
+                                Text("Choose folder")
+                            }
+                            if (settings.downloadTreeUri != null) {
+                                TextButton(onClick = { onSetDownloadFolder(null) }) { Text("Use default") }
+                            }
                         }
                     }
                 }
@@ -344,7 +330,8 @@ fun SettingsAccountsScreen(
                                 fontSize = 12.sp
                             )
                         }
-                        OutlinedButton(
+                        GlassButton(
+                            outlined = true,
                             onClick = onUpdateEngine,
                             enabled = !isUpdatingEngine,
                             shape = RoundedCornerShape(12.dp),
@@ -371,6 +358,97 @@ fun SettingsAccountsScreen(
                 }
             }
         }
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = PulseColors.SurfaceCard,
+                border = BorderStroke(1.dp, PulseColors.OutlineVariant)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("App updates", style = MaterialTheme.typography.titleMedium)
+                    val status = when (appUpdate) {
+                        AppUpdateState.Idle -> "Check GitHub for a newer version of PulseTube."
+                        AppUpdateState.Checking -> "Checking GitHub…"
+                        is AppUpdateState.Downloading -> "Downloading update · ${appUpdate.percent}%"
+                        is AppUpdateState.Ready -> "Update downloaded. If Android asks to allow installs, enable it and tap Install update again."
+                        is AppUpdateState.Message -> appUpdate.text
+                    }
+                    Text(status, style = MaterialTheme.typography.bodySmall)
+                    if (appUpdate is AppUpdateState.Downloading) {
+                        LinearProgressIndicator(
+                            progress = { appUpdate.percent / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (appUpdate is AppUpdateState.Ready) {
+                        GlassButton(onClick = onInstallAppUpdate) { Text("Install update") }
+                    } else {
+                        GlassButton(
+                            outlined = true,
+                            onClick = onCheckAppUpdate,
+                            enabled = appUpdate != AppUpdateState.Checking && appUpdate !is AppUpdateState.Downloading
+                        ) { Text("Check for updates") }
+                    }
+                }
+            }
+        }
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = PulseColors.SurfaceCard,
+                border = BorderStroke(1.dp, PulseColors.OutlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Support PulseTube", style = MaterialTheme.typography.titleMedium)
+                        Text("Open-source project", style = MaterialTheme.typography.bodySmall)
+                    }
+                    GlassButton(outlined = true, onClick = { showSupport = true }) {
+                        Icon(Icons.Rounded.FavoriteBorder, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Support")
+                    }
+                }
+            }
+        }
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = PulseColors.SurfaceCard,
+                border = BorderStroke(1.dp, PulseColors.OutlineVariant)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Contact the developer", style = MaterialTheme.typography.titleMedium)
+                    GlassButton(
+                        outlined = true,
+                        onClick = { uriHandler.openUri("https://x.com/Chandan87123804") }
+                    ) {
+                        Text("X · @Chandan87123804")
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                    GlassButton(
+                        outlined = true,
+                        onClick = { uriHandler.openUri("https://github.com/chandan0000001") }
+                    ) {
+                        Text("GitHub · chandan0000001")
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSupport) {
+        SupportPaymentDialog(onDismiss = { showSupport = false })
     }
 }
 
@@ -466,7 +544,7 @@ private fun AccountConnectionCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
+                GlassButton(
                     onClick = onSignIn,
                     modifier = Modifier.weight(1.3f).height(38.dp),
                     shape = RoundedCornerShape(11.dp),
@@ -490,7 +568,8 @@ private fun AccountConnectionCard(
                     )
                 }
 
-                OutlinedButton(
+                GlassButton(
+                    outlined = true,
                     onClick = onImportFile,
                     modifier = Modifier.height(38.dp),
                     shape = RoundedCornerShape(11.dp),
@@ -506,7 +585,8 @@ private fun AccountConnectionCard(
                 }
 
                 if (connected) {
-                    OutlinedButton(
+                    GlassButton(
+                        outlined = true,
                         onClick = onClear,
                         modifier = Modifier.height(38.dp),
                         shape = RoundedCornerShape(11.dp),
