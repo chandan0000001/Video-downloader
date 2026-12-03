@@ -40,6 +40,28 @@ class MediaExtractor(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    // 10-minute in-memory preview cache so clicking Audio / Video on recent items is instant (0 ms)
+    private val previewCache = object : LinkedHashMap<String, Pair<Long, MediaPreview>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, MediaPreview>>?): Boolean {
+            return size > 30
+        }
+    }
+
+    @Synchronized
+    private fun getCachedPreview(key: String): MediaPreview? {
+        val entry = previewCache[key] ?: return null
+        if (System.currentTimeMillis() - entry.first > 10L * 60L * 1000L) {
+            previewCache.remove(key)
+            return null
+        }
+        return entry.second
+    }
+
+    @Synchronized
+    private fun putCachedPreview(key: String, preview: MediaPreview) {
+        previewCache[key] = System.currentTimeMillis() to preview
+    }
+
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -51,6 +73,14 @@ class MediaExtractor(
             runCatching {
                 val cleanQuery = query.trim()
                 require(cleanQuery.isNotEmpty()) { "Enter a song or video name to search." }
+
+                // Fast pure-Kotlin NewPipe search (~0.4s, zero Python startup delay)
+                val fastResults = runCatching {
+                    FastYouTubeEngine.search(httpClient, cleanQuery, platformFilter)
+                }.getOrNull()
+                if (!fastResults.isNullOrEmpty()) {
+                    return@runCatching fastResults
+                }
 
                 val searchExpr = if (platformFilter == MediaPlatform.YOUTUBE_MUSIC) {
                     "ytsearch8:$cleanQuery official audio"
@@ -110,12 +140,28 @@ class MediaExtractor(
                 )
             )
 
-            is ParsedMediaLink.YouTubeVideo -> extractWithAuthFallback(
-                url = parsed.canonicalUrl,
-                platform = if (parsed.isMusic) MediaPlatform.YOUTUBE_MUSIC else MediaPlatform.YOUTUBE,
-                isPlaylist = false,
-                isStoryOrHighlight = false
-            )
+            is ParsedMediaLink.YouTubeVideo -> {
+                val platform = if (parsed.isMusic) MediaPlatform.YOUTUBE_MUSIC else MediaPlatform.YOUTUBE
+                getCachedPreview(parsed.canonicalUrl)?.let { return@withContext ExtractionOutcome.Success(it) }
+
+                when (val fast = FastYouTubeEngine.extractPreview(httpClient, parsed.canonicalUrl, platform)) {
+                    is FastYouTubeResult.Success -> {
+                        putCachedPreview(parsed.canonicalUrl, fast.preview)
+                        ExtractionOutcome.Success(fast.preview)
+                    }
+                    is FastYouTubeResult.LiveBlocked -> ExtractionOutcome.Blocked(fast.notice)
+                    is FastYouTubeResult.FallbackToYtDlp -> {
+                        extractWithAuthFallback(
+                            url = parsed.canonicalUrl,
+                            platform = platform,
+                            isPlaylist = false,
+                            isStoryOrHighlight = false
+                        ).also { out ->
+                            if (out is ExtractionOutcome.Success) putCachedPreview(parsed.canonicalUrl, out.preview)
+                        }
+                    }
+                }
+            }
 
             is ParsedMediaLink.YouTubePlaylist -> extractYouTubePlaylist(parsed.canonicalUrl)
 
@@ -264,6 +310,7 @@ class MediaExtractor(
                             val dur = mediaExtended.firstOrNull()?.jsonObject?.get("duration_millis")
                                 ?.jsonPrimitive?.longOrNull?.div(1000L) ?: 0L
                             val hasVideo = carousel.any { it.isVideo }
+                            val firstVidUrl = carousel.firstOrNull { it.isVideo }?.url
                             return MediaPreview(
                                 url = canonicalUrl,
                                 canonicalUrl = canonicalUrl,
@@ -274,10 +321,22 @@ class MediaExtractor(
                                 durationText = if (dur > 0) formatDuration(dur) else "${carousel.size} item(s)",
                                 thumbnailUrl = carousel.firstOrNull()?.thumbnailUrl,
                                 videoFormats = if (hasVideo) listOf(
-                                    VideoFormatOption("original", "Original Quality MP4", "Direct X CDN", "Best", "best", "ORIG", 1080)
+                                    VideoFormatOption(
+                                        resolution = "original",
+                                        label = "Original Quality MP4",
+                                        techDetail = "Direct X CDN",
+                                        estimatedSizeText = "Best",
+                                        formatSelector = "best",
+                                        badge = "ORIG",
+                                        height = 1080,
+                                        directVideoUrl = firstVidUrl,
+                                        directVideoExt = "mp4"
+                                    )
                                 ) else emptyList(),
                                 audioBitrates = if (hasVideo) defaultAudioOptions(dur) else emptyList(),
-                                carouselItems = carousel
+                                carouselItems = carousel,
+                                directBestAudioUrl = firstVidUrl,
+                                directBestAudioExt = if (firstVidUrl != null) "mp4" else null
                             )
                         }
                     }
@@ -299,6 +358,7 @@ class MediaExtractor(
                             val author = tweet["author"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: "@$username"
                             val text = tweet["text"]?.jsonPrimitive?.contentOrNull?.take(80)?.ifBlank { "X Media Post" } ?: "X Media Post"
                             val hasVideo = carousel.any { it.isVideo }
+                            val firstVidUrl = carousel.firstOrNull { it.isVideo }?.url
                             return MediaPreview(
                                 url = canonicalUrl,
                                 canonicalUrl = canonicalUrl,
@@ -309,10 +369,22 @@ class MediaExtractor(
                                 durationText = "${carousel.size} item(s)",
                                 thumbnailUrl = carousel.firstOrNull()?.thumbnailUrl,
                                 videoFormats = if (hasVideo) listOf(
-                                    VideoFormatOption("original", "Original Quality MP4", "Direct X CDN", "Best", "best", "ORIG", 1080)
+                                    VideoFormatOption(
+                                        resolution = "original",
+                                        label = "Original Quality MP4",
+                                        techDetail = "Direct X CDN",
+                                        estimatedSizeText = "Best",
+                                        formatSelector = "best",
+                                        badge = "ORIG",
+                                        height = 1080,
+                                        directVideoUrl = firstVidUrl,
+                                        directVideoExt = "mp4"
+                                    )
                                 ) else emptyList(),
                                 audioBitrates = if (hasVideo) defaultAudioOptions(0L) else emptyList(),
-                                carouselItems = carousel
+                                carouselItems = carousel,
+                                directBestAudioUrl = firstVidUrl,
+                                directBestAudioExt = if (firstVidUrl != null) "mp4" else null
                             )
                         }
                     }
@@ -373,10 +445,12 @@ class MediaExtractor(
         canonicalUrl: String,
         isStoryOrHighlight: Boolean
     ): ExtractionOutcome {
-        // For Reels & Stories/Highlights, run yt-dlp directly (stories need cookies when anonymous fails).
-        if (!isStoryOrHighlight && category == "p") {
+        // For public Posts & Reels, try fast embed extraction first (~0.3s, no Python spawn);
+        // Stories/Highlights or restricted reels seamlessly fall back to yt-dlp (+ cookies).
+        if (!isStoryOrHighlight && category in setOf("p", "reel", "reels", "tv")) {
             val embedPreview = tryInstagramEmbed(identifier, canonicalUrl)
             if (embedPreview != null) {
+                putCachedPreview(canonicalUrl, embedPreview)
                 return ExtractionOutcome.Success(embedPreview)
             }
         }
@@ -424,6 +498,7 @@ class MediaExtractor(
                 if (items.isEmpty()) return null
 
                 val hasVideo = items.any { it.isVideo }
+                val firstVidUrl = items.firstOrNull { it.isVideo }?.url
                 MediaPreview(
                     url = canonicalUrl,
                     canonicalUrl = canonicalUrl,
@@ -434,10 +509,22 @@ class MediaExtractor(
                     durationText = if (items.size > 1) "${items.size} items" else "HD",
                     thumbnailUrl = imgMatches.firstOrNull() ?: items.firstOrNull()?.thumbnailUrl,
                     videoFormats = if (hasVideo) listOf(
-                        VideoFormatOption("original", "Original IG Video", "Best Available", "Original", "best", "ORIG", 1080)
+                        VideoFormatOption(
+                            resolution = "original",
+                            label = "Original IG Video",
+                            techDetail = "Direct IG CDN • MP4",
+                            estimatedSizeText = "Original",
+                            formatSelector = "best",
+                            badge = "ORIG",
+                            height = 1080,
+                            directVideoUrl = firstVidUrl,
+                            directVideoExt = "mp4"
+                        )
                     ) else emptyList(),
                     audioBitrates = if (hasVideo) defaultAudioOptions(0L) else emptyList(),
-                    carouselItems = items
+                    carouselItems = items,
+                    directBestAudioUrl = firstVidUrl,
+                    directBestAudioExt = if (firstVidUrl != null) "mp4" else null
                 )
             }
         } catch (_: Exception) {

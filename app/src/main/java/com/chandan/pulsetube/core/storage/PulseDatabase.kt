@@ -146,6 +146,26 @@ class PulseDatabase(context: Context) :
     }
 
     @Synchronized
+    fun deleteRecentSearch(id: String) {
+        writableDatabase.delete("recent_searches", "id = ?", arrayOf(id))
+        _recentSearches.value = queryRecentSearches()
+    }
+
+    @Synchronized
+    fun deleteRecentSearches(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val placeholders = ids.joinToString(",") { "?" }
+        writableDatabase.delete("recent_searches", "id IN ($placeholders)", ids.toTypedArray())
+        _recentSearches.value = queryRecentSearches()
+    }
+
+    @Synchronized
+    fun clearRecentSearches() {
+        writableDatabase.delete("recent_searches", null, null)
+        _recentSearches.value = emptyList()
+    }
+
+    @Synchronized
     fun refreshAll() {
         _downloads.value = queryDownloads()
         _recentSearches.value = queryRecentSearches()

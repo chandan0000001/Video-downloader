@@ -60,7 +60,11 @@ data class VideoFormatOption(
     val estimatedSizeText: String,
     val formatSelector: String,
     val badge: String? = null,
-    val height: Int = 720
+    val height: Int = 720,
+    val directVideoUrl: String? = null,
+    val directVideoExt: String? = null,
+    val directAudioUrl: String? = null,
+    val directAudioExt: String? = null
 )
 
 data class AudioBitrateOption(
@@ -101,7 +105,9 @@ data class MediaPreview(
     val playlistEntries: List<PlaylistEntry> = emptyList(),
     val isPlaylist: Boolean = false,
     val isAudioOnlyPlatform: Boolean = false,
-    val usedLocalCookies: Boolean = false
+    val usedLocalCookies: Boolean = false,
+    val directBestAudioUrl: String? = null,
+    val directBestAudioExt: String? = null
 )
 
 @Serializable

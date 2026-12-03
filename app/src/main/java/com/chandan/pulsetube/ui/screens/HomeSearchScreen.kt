@@ -7,8 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,9 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Link
@@ -47,8 +53,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -56,8 +67,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -71,24 +84,37 @@ import com.chandan.pulsetube.core.model.MediaPlatform
 import com.chandan.pulsetube.core.model.SearchResultItem
 import com.chandan.pulsetube.ui.InputMode
 import com.chandan.pulsetube.ui.PulseUiState
+import com.chandan.pulsetube.ui.components.DeleteWarningDialog
 import com.chandan.pulsetube.ui.components.PressScaleBox
 import com.chandan.pulsetube.ui.components.PulseTubeHeader
 import com.chandan.pulsetube.ui.components.ShimmerLoadingCard
 import com.chandan.pulsetube.ui.theme.PulseColors
 
+private sealed interface HistoryDeletePrompt {
+    data class Single(val item: SearchResultItem) : HistoryDeletePrompt
+    data class Multiple(val ids: Set<String>) : HistoryDeletePrompt
+    data object ClearAll : HistoryDeletePrompt
+}
+
 @Composable
 fun HomeSearchScreen(
     uiState: PulseUiState,
     recentSearches: List<SearchResultItem>,
+    onPrivacyClick: () -> Unit,
     onSetInputMode: (InputMode) -> Unit,
     onQueryChange: (String) -> Unit,
     onPasteClipboard: (String?) -> Unit,
     onSubmitQuery: () -> Unit,
     onSelectPlatform: (MediaPlatform) -> Unit,
-    onQuickSelectItem: (SearchResultItem, MediaMode) -> Unit
+    onQuickSelectItem: (SearchResultItem, MediaMode) -> Unit,
+    onDeleteRecent: (String) -> Unit,
+    onDeleteMultipleRecent: (Set<String>) -> Unit,
+    onClearAllRecent: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
+
     val displayItems = uiState.searchResults.ifEmpty { recentSearches }
     val isShowingSearch = uiState.searchResults.isNotEmpty()
     val isUrlMode = uiState.inputMode == InputMode.URL
@@ -98,6 +124,24 @@ fun HomeSearchScreen(
         uiState.queryInput.isNotBlank() && !uiState.isBusyExtracting
     }
 
+    var selectedHistoryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var deletePrompt by remember { mutableStateOf<HistoryDeletePrompt?>(null) }
+
+    val inMultiSelect = !isShowingSearch && selectedHistoryIds.isNotEmpty()
+
+    // Prune stale selections if recent history changes
+    LaunchedEffect(recentSearches, isShowingSearch) {
+        if (isShowingSearch) {
+            selectedHistoryIds = emptySet()
+        } else {
+            val validIds = recentSearches.map { it.id }.toSet()
+            val pruned = selectedHistoryIds.intersect(validIds)
+            if (pruned.size != selectedHistoryIds.size) {
+                selectedHistoryIds = pruned
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -105,7 +149,7 @@ fun HomeSearchScreen(
         contentPadding = PaddingValues(bottom = 110.dp)
     ) {
         item {
-            PulseTubeHeader(rightBadgeText = "On-Device • Unlimited")
+            PulseTubeHeader(onPrivacyClick = onPrivacyClick)
         }
 
         item {
@@ -415,22 +459,130 @@ fun HomeSearchScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isShowingSearch) "Search Results" else "Recent Searches",
-                        color = PulseColors.OnSurface,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (isShowingSearch) "${displayItems.size} found" else "Local search history",
-                        color = PulseColors.OnSurfaceVariant,
-                        fontSize = 12.sp
-                    )
+                // Contextual Multi-Select Action Bar vs Section Header
+                if (inMultiSelect) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = PulseColors.PrimaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, PulseColors.Primary.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${selectedHistoryIds.size} selected",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    selectedHistoryIds = if (selectedHistoryIds.size == recentSearches.size) {
+                                        emptySet()
+                                    } else {
+                                        recentSearches.map { it.id }.toSet()
+                                    }
+                                }) {
+                                    Text(
+                                        text = if (selectedHistoryIds.size == recentSearches.size) "None" else "All",
+                                        color = PulseColors.Secondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    deletePrompt = HistoryDeletePrompt.Multiple(selectedHistoryIds)
+                                }) {
+                                    Text(
+                                        text = "Delete",
+                                        color = PulseColors.Error,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { selectedHistoryIds = emptySet() },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Cancel selection",
+                                        tint = PulseColors.OnSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = if (isShowingSearch) "Search Results" else "Recent Searches",
+                                color = PulseColors.OnSurface,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (!isShowingSearch && recentSearches.isNotEmpty()) {
+                                Text(
+                                    text = "Hold item to multi-select",
+                                    color = PulseColors.OnSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        if (isShowingSearch) {
+                            Text(
+                                text = "${displayItems.size} found",
+                                color = PulseColors.OnSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        } else if (recentSearches.isNotEmpty()) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { deletePrompt = HistoryDeletePrompt.ClearAll },
+                                shape = CircleShape,
+                                color = PulseColors.ErrorContainer.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, PulseColors.Error.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteSweep,
+                                        contentDescription = "Clear history",
+                                        tint = PulseColors.OnErrorContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Clear All",
+                                        color = PulseColors.OnErrorContainer,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Local search history",
+                                color = PulseColors.OnSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
             }
@@ -467,13 +619,76 @@ fun HomeSearchScreen(
             }
         } else {
             items(displayItems, key = { "${it.id}_${it.url}" }) { item ->
+                val isSelected = !isShowingSearch && item.id in selectedHistoryIds
                 MediaSuggestionRow(
                     item = item,
+                    canDeleteSingle = !isShowingSearch && !inMultiSelect,
+                    inMultiSelect = inMultiSelect,
+                    isSelected = isSelected,
+                    buttonsEnabled = !uiState.isBusyExtracting,
+                    onLongPress = {
+                        if (!isShowingSearch) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            selectedHistoryIds = selectedHistoryIds + item.id
+                        }
+                    },
+                    onToggleSelect = {
+                        selectedHistoryIds = if (isSelected) {
+                            selectedHistoryIds - item.id
+                        } else {
+                            selectedHistoryIds + item.id
+                        }
+                    },
                     onAudioClick = { onQuickSelectItem(item, MediaMode.AUDIO) },
-                    onVideoClick = { onQuickSelectItem(item, MediaMode.VIDEO) }
+                    onVideoClick = { onQuickSelectItem(item, MediaMode.VIDEO) },
+                    onDeleteSingleClick = {
+                        deletePrompt = HistoryDeletePrompt.Single(item)
+                    }
                 )
             }
         }
+    }
+
+    when (val prompt = deletePrompt) {
+        is HistoryDeletePrompt.Single -> {
+            DeleteWarningDialog(
+                title = "Remove Search Item?",
+                message = "Remove \"${prompt.item.title}\" from your local search history?",
+                onConfirm = {
+                    onDeleteRecent(prompt.item.id)
+                    deletePrompt = null
+                },
+                onDismiss = { deletePrompt = null }
+            )
+        }
+
+        is HistoryDeletePrompt.Multiple -> {
+            DeleteWarningDialog(
+                title = "Delete ${prompt.ids.size} History Item(s)?",
+                message = "The selected ${prompt.ids.size} entries will be permanently removed from your local search history.",
+                onConfirm = {
+                    onDeleteMultipleRecent(prompt.ids)
+                    selectedHistoryIds = emptySet()
+                    deletePrompt = null
+                },
+                onDismiss = { deletePrompt = null }
+            )
+        }
+
+        HistoryDeletePrompt.ClearAll -> {
+            DeleteWarningDialog(
+                title = "Clear All Search History?",
+                message = "All ${recentSearches.size} saved searches will be permanently wiped from this device. Your downloaded files will not be affected.",
+                onConfirm = {
+                    onClearAllRecent()
+                    selectedHistoryIds = emptySet()
+                    deletePrompt = null
+                },
+                onDismiss = { deletePrompt = null }
+            )
+        }
+
+        null -> Unit
     }
 }
 
@@ -543,24 +758,51 @@ private fun PlatformChip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaSuggestionRow(
     item: SearchResultItem,
+    canDeleteSingle: Boolean,
+    inMultiSelect: Boolean,
+    isSelected: Boolean,
+    buttonsEnabled: Boolean,
+    onLongPress: () -> Unit,
+    onToggleSelect: () -> Unit,
     onAudioClick: () -> Unit,
-    onVideoClick: () -> Unit
+    onVideoClick: () -> Unit,
+    onDeleteSingleClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp),
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = { if (inMultiSelect) onToggleSelect() },
+                onLongClick = onLongPress
+            ),
         shape = RoundedCornerShape(16.dp),
-        color = PulseColors.SurfaceCard,
-        border = BorderStroke(1.dp, PulseColors.OutlineVariant)
+        color = if (isSelected) PulseColors.PrimaryContainer.copy(alpha = 0.35f) else PulseColors.SurfaceCard,
+        border = BorderStroke(
+            1.dp,
+            if (isSelected) PulseColors.Primary else PulseColors.OutlineVariant
+        )
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (inMultiSelect) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                    contentDescription = null,
+                    tint = if (isSelected) PulseColors.Secondary else PulseColors.OnSurfaceVariant,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(22.dp)
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .size(58.dp)
@@ -611,10 +853,36 @@ private fun MediaSuggestionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(7.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuickActionPill(text = "Audio", tint = PulseColors.Secondary, onClick = onAudioClick)
-                    QuickActionPill(text = "Video", tint = PulseColors.Primary, onClick = onVideoClick)
+                if (!inMultiSelect) {
+                    Spacer(modifier = Modifier.height(7.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QuickActionPill(
+                            text = "Audio",
+                            tint = PulseColors.Secondary,
+                            enabled = buttonsEnabled,
+                            onClick = onAudioClick
+                        )
+                        QuickActionPill(
+                            text = "Video",
+                            tint = PulseColors.Primary,
+                            enabled = buttonsEnabled,
+                            onClick = onVideoClick
+                        )
+                    }
+                }
+            }
+
+            if (canDeleteSingle) {
+                IconButton(
+                    onClick = onDeleteSingleClick,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete search history item",
+                        tint = PulseColors.OnSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -622,8 +890,16 @@ private fun MediaSuggestionRow(
 }
 
 @Composable
-private fun QuickActionPill(text: String, tint: Color, onClick: () -> Unit) {
-    PressScaleBox(onClick = onClick) {
+private fun QuickActionPill(
+    text: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    PressScaleBox(
+        onClick = { if (enabled) onClick() },
+        modifier = Modifier.alpha(if (enabled) 1f else 0.55f)
+    ) {
         Surface(
             shape = CircleShape,
             color = tint.copy(alpha = 0.16f),

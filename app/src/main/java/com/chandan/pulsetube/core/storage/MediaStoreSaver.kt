@@ -122,30 +122,62 @@ object MediaStoreSaver {
         return candidate
     }
 
-    fun openMedia(context: Context, uriString: String, mimeHint: String): Boolean {
-        val uri = Uri.parse(uriString)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeHint)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+    fun doesMediaExist(context: Context, uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
         return runCatching {
-            context.startActivity(Intent.createChooser(intent, "Play with"))
+            val uri = Uri.parse(uriString)
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+        }.getOrDefault(false)
+    }
+
+    fun deleteMediaFromDevice(context: Context, uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            context.contentResolver.delete(uri, null, null) > 0
+        }.getOrDefault(false)
+    }
+
+    fun openMedia(context: Context, uriString: String, mimeHint: String): String? {
+        if (!doesMediaExist(context, uriString)) {
+            return "File was removed or moved from device storage."
+        }
+        val uri = Uri.parse(uriString)
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeHint)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(viewIntent, "Play with").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val startedChooser = runCatching {
+            context.startActivity(chooser)
             true
         }.getOrDefault(false)
+        if (startedChooser) return null
+
+        val startedDirect = runCatching {
+            context.startActivity(viewIntent)
+            true
+        }.getOrDefault(false)
+        return if (startedDirect) null else "No compatible player app found for $mimeHint."
     }
 
     fun shareMedia(context: Context, uriString: String, mimeHint: String, title: String): Boolean {
         val uri = Uri.parse(uriString)
-        val intent = Intent(Intent.ACTION_SEND).apply {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeHint
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        val chooser = Intent.createChooser(shareIntent, "Share / Upload via").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         return runCatching {
-            val chooser = Intent.createChooser(intent, "Share / Upload via").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
             context.startActivity(chooser)
             true
         }.getOrDefault(false)

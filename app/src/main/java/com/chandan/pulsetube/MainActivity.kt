@@ -41,9 +41,12 @@ import androidx.core.content.ContextCompat
 import com.chandan.pulsetube.ui.MainTab
 import com.chandan.pulsetube.ui.PulseTubeViewModel
 import com.chandan.pulsetube.ui.components.BlockedNoticeSheet
+import com.chandan.pulsetube.ui.components.CustomFetchOverlay
+import com.chandan.pulsetube.ui.components.CustomPulseSplashScreen
 import com.chandan.pulsetube.ui.components.FloatingGlassBottomBar
 import com.chandan.pulsetube.ui.components.InAppLoginWebView
 import com.chandan.pulsetube.ui.components.LoginPromptSheet
+import com.chandan.pulsetube.ui.components.PrivacyPolicySheet
 import com.chandan.pulsetube.ui.components.QualityPickerSheet
 import com.chandan.pulsetube.ui.screens.DownloadsQueueScreen
 import com.chandan.pulsetube.ui.screens.HomeSearchScreen
@@ -72,6 +75,7 @@ class MainActivity : ComponentActivity() {
                 val recentSearches by viewModel.recentSearches.collectAsState()
                 val cookieStatuses by viewModel.cookieStatuses.collectAsState()
                 val settings by viewModel.settings.collectAsState()
+                val isEngineReady by viewModel.isEngineReady.collectAsState()
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 val activeCount = remember(downloads) { downloads.count { !it.stage.isTerminal } }
@@ -135,19 +139,25 @@ class MainActivity : ComponentActivity() {
                                     MainTab.HOME -> HomeSearchScreen(
                                         uiState = uiState,
                                         recentSearches = recentSearches,
+                                        onPrivacyClick = viewModel::openPrivacyPolicy,
                                         onSetInputMode = viewModel::setInputMode,
                                         onQueryChange = viewModel::updateQueryInput,
                                         onPasteClipboard = viewModel::pasteUrlFromClipboard,
                                         onSubmitQuery = viewModel::submitCurrentInput,
                                         onSelectPlatform = viewModel::selectSearchPlatform,
-                                        onQuickSelectItem = viewModel::onQuickResultSelected
+                                        onQuickSelectItem = viewModel::onQuickResultSelected,
+                                        onDeleteRecent = viewModel::deleteRecentSearch,
+                                        onDeleteMultipleRecent = viewModel::deleteRecentSearches,
+                                        onClearAllRecent = viewModel::clearAllRecentSearches
                                     )
 
                                     MainTab.DOWNLOADS -> DownloadsQueueScreen(
                                         downloads = downloads,
+                                        onPrivacyClick = viewModel::openPrivacyPolicy,
                                         onCancel = viewModel::cancelDownload,
                                         onRetry = viewModel::retryDownload,
                                         onDelete = viewModel::deleteDownload,
+                                        onDeleteMultiple = viewModel::deleteDownloads,
                                         onPlay = viewModel::playCompleted,
                                         onShare = viewModel::shareCompleted
                                     )
@@ -156,6 +166,7 @@ class MainActivity : ComponentActivity() {
                                         cookieStatuses = cookieStatuses,
                                         settings = settings,
                                         isUpdatingEngine = uiState.isUpdatingYtDlp,
+                                        onPrivacyClick = viewModel::openPrivacyPolicy,
                                         onSignInPlatform = viewModel::openWebViewLogin,
                                         onClearPlatform = viewModel::clearCookies,
                                         onImportCookiesFile = viewModel::importCookiesText,
@@ -181,6 +192,11 @@ class MainActivity : ComponentActivity() {
                                 viewModel.startDownload(preview, mode, vFmt, aCodec, aBr, embed, plIdx)
                             }
                         )
+                    }
+
+                    // Privacy Policy Modal Sheet
+                    if (uiState.showPrivacyPolicy) {
+                        PrivacyPolicySheet(onDismiss = viewModel::closePrivacyPolicy)
                     }
 
                     // Login Prompt Sheet (when anonymous fetch hits login/story/member/age wall)
@@ -218,6 +234,27 @@ class MainActivity : ComponentActivity() {
                                 onCancel = viewModel::closeWebViewLogin
                             )
                         }
+                    }
+
+                    // Custom Animated Fetch / Search Loading Overlay
+                    AnimatedVisibility(
+                        visible = uiState.isBusyExtracting,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(180))
+                    ) {
+                        CustomFetchOverlay(
+                            statusText = uiState.busyStatusText,
+                            onCancel = viewModel::cancelActiveFetch
+                        )
+                    }
+
+                    // Custom Animated PulseTube Engine Warmup Splash Screen
+                    AnimatedVisibility(
+                        visible = !isEngineReady,
+                        enter = fadeIn(tween(120)),
+                        exit = fadeOut(tween(320))
+                    ) {
+                        CustomPulseSplashScreen()
                     }
                 }
             }

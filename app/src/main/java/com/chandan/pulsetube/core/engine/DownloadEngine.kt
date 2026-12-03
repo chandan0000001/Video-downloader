@@ -37,8 +37,23 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+data class DirectStreamSpec(
+    val videoUrl: String? = null,
+    val videoExt: String = "mp4",
+    val audioUrl: String? = null,
+    val audioExt: String = "m4a",
+    val thumbnailUrl: String? = null
+)
+
+object DirectStreamRegistry {
+    private val map = ConcurrentHashMap<String, DirectStreamSpec>()
+    fun put(recordId: String, spec: DirectStreamSpec) { map[recordId] = spec }
+    fun take(recordId: String): DirectStreamSpec? = map.remove(recordId)
+}
 
 object DownloadConcurrencyGate {
     @Volatile
@@ -86,6 +101,7 @@ class DownloadController(private val context: Context) {
                     audioBitrate = req.selectedAudioBitrate,
                     embedCoverArt = req.embedCoverArt,
                     directMediaUrls = emptyList(),
+                    directSpec = null,
                     subfolder = settings.downloadSubfolder,
                     wifiOnly = settings.wifiOnly
                 )
@@ -97,6 +113,20 @@ class DownloadController(private val context: Context) {
             ) {
                 req.preview.carouselItems.map { it.url }
             } else emptyList()
+
+            val directSpec = if (directItems.isEmpty()) {
+                val vidUrl = if (req.mode == MediaMode.VIDEO) req.selectedVideoFormat?.directVideoUrl else null
+                val audUrl = if (req.mode == MediaMode.VIDEO) req.selectedVideoFormat?.directAudioUrl else req.preview.directBestAudioUrl
+                if (vidUrl != null || audUrl != null) {
+                    DirectStreamSpec(
+                        videoUrl = vidUrl,
+                        videoExt = req.selectedVideoFormat?.directVideoExt ?: "mp4",
+                        audioUrl = audUrl,
+                        audioExt = (if (req.mode == MediaMode.VIDEO) req.selectedVideoFormat?.directAudioExt else req.preview.directBestAudioExt) ?: "m4a",
+                        thumbnailUrl = req.preview.thumbnailUrl
+                    )
+                } else null
+            } else null
 
             records += createAndEnqueueSingle(
                 url = req.preview.canonicalUrl,
@@ -116,6 +146,7 @@ class DownloadController(private val context: Context) {
                 audioBitrate = req.selectedAudioBitrate,
                 embedCoverArt = req.embedCoverArt,
                 directMediaUrls = directItems,
+                directSpec = directSpec,
                 subfolder = settings.downloadSubfolder,
                 wifiOnly = settings.wifiOnly
             )
@@ -136,11 +167,16 @@ class DownloadController(private val context: Context) {
         audioBitrate: Int,
         embedCoverArt: Boolean,
         directMediaUrls: List<String>,
+        directSpec: DirectStreamSpec?,
         subfolder: String,
         wifiOnly: Boolean
     ): DownloadRecord {
         val app = context.applicationContext as PulseTubeApp
         val id = "dl_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        if (directSpec != null) {
+            DirectStreamRegistry.put(id, directSpec)
+        }
+
         val folderPrefix = if (mode == MediaMode.AUDIO) "Music/$subfolder" else if (directMediaUrls.isNotEmpty()) "Pictures/$subfolder" else "Movies/$subfolder"
         val record = DownloadRecord(
             id = id,
@@ -189,6 +225,7 @@ class DownloadController(private val context: Context) {
 
     fun cancelDownload(recordId: String) {
         val app = context.applicationContext as PulseTubeApp
+        DirectStreamRegistry.take(recordId)
         runCatching { YoutubeDL.getInstance().destroyProcessById(recordId) }
         workManager.cancelUniqueWork(recordId)
         activeWorkIds.remove(recordId)
@@ -205,9 +242,13 @@ class DownloadController(private val context: Context) {
         }
     }
 
-    fun deleteDownloadRecord(recordId: String) {
+    fun deleteDownloadRecord(recordId: String, deleteDeviceFile: Boolean = false) {
         val app = context.applicationContext as PulseTubeApp
+        val existing = app.database.downloads.value.firstOrNull { it.id == recordId }
         cancelDownload(recordId)
+        if (deleteDeviceFile && existing?.savedUriString != null) {
+            MediaStoreSaver.deleteMediaFromDevice(app, existing.savedUriString)
+        }
         app.database.deleteDownload(recordId)
     }
 }
@@ -245,9 +286,11 @@ class DownloadWorker(
             .getOrDefault(AudioCodecFormat.MP3)
         val audioBitrate = inputData.getInt(KEY_AUDIO_BITRATE, 320)
         val embedCover = inputData.getBoolean(KEY_EMBED_COVER, true)
+        @Suppress("DEPRECATION")
         val directUrls = inputData.getStringArray(KEY_DIRECT_URLS)?.toList().orEmpty()
         val subfolder = inputData.getString(KEY_SUBFOLDER) ?: "PulseTube"
 
+        val directSpec = DirectStreamRegistry.take(recordId)
         val tempDir = File(applicationContext.cacheDir, "jobs/$recordId").apply { mkdirs() }
         val notifId = recordId.hashCode()
 
@@ -268,15 +311,28 @@ class DownloadWorker(
                     app.database.upsertDownload(transform(cur))
                 }
 
+                fun reportProgress(stage: DownloadStage, pct: Float, speedText: String, etaSec: Long, force: Boolean = false) {
+                    val now = System.currentTimeMillis()
+                    if (force || now - lastUiUpdateMs >= 160L) {
+                        lastUiUpdateMs = now
+                        updateRecord { cur ->
+                            cur.copy(
+                                stageName = stage.name,
+                                progressPercent = maxOf(cur.progressPercent, pct.coerceIn(0f, 99f)),
+                                speedText = if (speedText.isNotBlank()) speedText else cur.speedText,
+                                etaSeconds = etaSec
+                            )
+                        }
+                        runCatching {
+                            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            nm.notify(notifId, buildProgressNotification(title, pct.toInt(), stage.label))
+                        }
+                    }
+                }
+
                 if (directUrls.isNotEmpty()) {
                     // Direct photo / image carousel stream via OkHttp
-                    updateRecord {
-                        it.copy(
-                            stageName = DownloadStage.DOWNLOADING.name,
-                            progressPercent = 10f,
-                            speedText = "Direct CDN"
-                        )
-                    }
+                    reportProgress(DownloadStage.DOWNLOADING, 5f, "Direct CDN", 0L, force = true)
                     var lastResultUri: String? = null
                     var lastFolderLabel = "Saved to Pictures/$subfolder"
                     var totalBytes = 0L
@@ -296,8 +352,7 @@ class DownloadWorker(
                         lastFolderLabel = saved.folderLabel
                         totalBytes += saved.sizeBytes
                         val pct = (((idx + 1).toFloat() / directUrls.size.toFloat()) * 100f)
-                        updateRecord { it.copy(progressPercent = pct) }
-                        setForeground(createForegroundInfo(notifId, title, pct.toInt(), "Saving photo ${idx + 1}/${directUrls.size}"))
+                        reportProgress(DownloadStage.SAVING, pct.coerceAtMost(98f), "", 0L, force = true)
                     }
 
                     updateRecord {
@@ -313,136 +368,43 @@ class DownloadWorker(
                     }
                     showCompletionNotification(notifId, title, lastFolderLabel)
                 } else {
-                    // Full yt-dlp + FFmpeg + Aria2c pipeline on-device
-                    updateRecord {
-                        it.copy(
-                            stageName = if (mode == MediaMode.AUDIO) DownloadStage.DOWNLOADING_AUDIO.name else DownloadStage.DOWNLOADING.name,
-                            progressPercent = 2f
-                        )
-                    }
+                    // Strategy 1: Pure Kotlin OkHttp Range Stream + Direct Native FFmpeg (smooth 0%->100%, no Python spawn!)
+                    val finalDirectFile = tryDirectOkHttpPipeline(
+                        app = app,
+                        spec = directSpec,
+                        mode = mode,
+                        title = title,
+                        tempDir = tempDir,
+                        audioCodec = audioCodec,
+                        audioBitrate = audioBitrate,
+                        embedCover = embedCover,
+                        reportProgress = ::reportProgress
+                    )
 
-                    val safeBase = MediaUrlValidator.sanitizeFilename(title)
-                    val outputTemplate = "${tempDir.absolutePath}/$safeBase.%(ext)s"
-                    val cookieFile = app.cookieVault.getCookieFile(platform)
-
-                    fun buildRequest(playerClientOverride: String?, includeCookies: Boolean): YoutubeDLRequest {
-                        return YoutubeDLRequest(url).apply {
-                            addOption("-o", outputTemplate)
-                            addOption("--no-playlist")
-                            addOption("--no-warnings")
-                            addOption("--ignore-config")
-                            addOption("--newline")
-                            addOption("--progress")
-                            addOption("--retries", "5")
-                            addOption("--fragment-retries", "5")
-                            addOption("--concurrent-fragments", "4")
-                            if (includeCookies && cookieFile != null && cookieFile.exists()) {
-                                addOption("--cookies", cookieFile.absolutePath)
-                            }
-                            if (!playerClientOverride.isNullOrBlank()) {
-                                addOption("--extractor-args", "youtube:player_client=$playerClientOverride")
-                            }
-
-                            if (mode == MediaMode.AUDIO) {
-                                addOption("-f", "bestaudio/best")
-                                addOption("-x")
-                                addOption("--audio-format", audioCodec.ytDlpFormat)
-                                addOption("--audio-quality", "${audioBitrate}K")
-                                if (embedCover && audioCodec != AudioCodecFormat.WAV) {
-                                    addOption("--embed-thumbnail")
-                                    addOption("--add-metadata")
-                                }
-                            } else {
-                                addOption("-f", formatSelector)
-                                addOption("--merge-output-format", "mp4")
-                            }
-                        }
-                    }
-
-                    val pctLineRegex = Regex("\\[download\\]\\s+([0-9]+\\.?[0-9]*)%")
-                    val speedRegex = Regex("([0-9]+\\.?[0-9]*\\s*[KMG]i?B/s)")
-
-                    fun runYtDlp(req: YoutubeDLRequest) {
-                        YoutubeDL.getInstance().execute(req, recordId) { progress, etaInSeconds, line ->
-                            val lower = line.lowercase()
-                            val isMerging = "[merger]" in lower || "[extractaudio]" in lower || "[ffmpeg]" in lower || "merging formats" in lower
-                            val parsedPct = pctLineRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()
-                            val rawPct = when {
-                                isMerging -> 96f
-                                progress >= 0f -> progress.coerceIn(0f, 95f)
-                                parsedPct != null -> parsedPct.coerceIn(0f, 95f)
-                                else -> -1f
-                            }
-                            val speedMatch = speedRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
-                            val stage = when {
-                                isMerging -> DownloadStage.MERGING_FFMPEG
-                                mode == MediaMode.AUDIO -> DownloadStage.DOWNLOADING_AUDIO
-                                else -> DownloadStage.DOWNLOADING
-                            }
-
-                            val now = System.currentTimeMillis()
-                            if (now - lastUiUpdateMs > 220L || isMerging || rawPct >= 95f) {
-                                lastUiUpdateMs = now
-                                updateRecord { cur ->
-                                    val nextPct = if (rawPct >= 0f) maxOf(cur.progressPercent, rawPct) else cur.progressPercent
-                                    cur.copy(
-                                        stageName = stage.name,
-                                        progressPercent = nextPct,
-                                        speedText = if (speedMatch.isNotEmpty()) speedMatch else cur.speedText,
-                                        etaSeconds = etaInSeconds.coerceAtLeast(0L)
-                                    )
-                                }
-                                runCatching {
-                                    val curPct = app.database.downloads.value.firstOrNull { it.id == recordId }?.progressPercent?.toInt() ?: 0
-                                    val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                                    nm.notify(notifId, buildProgressNotification(title, curPct, stage.label))
-                                }
-                            }
-                        }
-                    }
-
-                    try {
-                        runYtDlp(buildRequest(playerClientOverride = null, includeCookies = true))
-                    } catch (firstErr: Throwable) {
-                        if (isStopped) throw firstErr
-                        val msgLow = firstErr.message?.lowercase().orEmpty()
-                        val isYt403OrStreamErr = (platform == MediaPlatform.YOUTUBE || platform == MediaPlatform.YOUTUBE_MUSIC) &&
-                            ("403" in msgLow || "forbidden" in msgLow || "unable to download video data" in msgLow)
-                        if (!isYt403OrStreamErr) throw firstErr
-
-                        // Clean partial chunks, ensure yt-dlp is latest, and retry with Android VR / TV / Web Safari clients
+                    val finalFile: File = if (finalDirectFile != null && finalDirectFile.exists() && finalDirectFile.length() > 0L) {
+                        finalDirectFile
+                    } else {
+                        // Strategy 2: yt-dlp fallback (for cookies, exotic manifests, or expired direct CDN URLs)
                         tempDir.listFiles()?.forEach { runCatching { it.delete() } }
-                        updateRecord { it.copy(progressPercent = 2f, speedText = "Switching YT client...") }
-                        app.forceUpdateYtDlpNow()
-                        try {
-                            runYtDlp(buildRequest(playerClientOverride = "android_vr,tv_embedded,web_safari", includeCookies = false))
-                        } catch (secondErr: Throwable) {
-                            if (isStopped || cookieFile == null) throw secondErr
-                            tempDir.listFiles()?.forEach { runCatching { it.delete() } }
-                            runYtDlp(buildRequest(playerClientOverride = "mweb,web_safari", includeCookies = true))
-                        }
+                        runYtDlpFallbackPipeline(
+                            app = app,
+                            recordId = recordId,
+                            url = url,
+                            title = title,
+                            platform = platform,
+                            mode = mode,
+                            formatSelector = formatSelector,
+                            audioCodec = audioCodec,
+                            audioBitrate = audioBitrate,
+                            embedCover = embedCover,
+                            tempDir = tempDir,
+                            reportProgress = ::reportProgress
+                        )
                     }
 
                     if (isStopped) throw CancellationException("Cancelled")
 
-                    updateRecord {
-                        it.copy(
-                            stageName = DownloadStage.SAVING.name,
-                            progressPercent = 98f,
-                            speedText = "Finalizing"
-                        )
-                    }
-
-                    val outputFiles = tempDir.listFiles()
-                        ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".webp") && !it.name.endsWith(".jpg") || (mode == MediaMode.VIDEO && it.extension.lowercase() in setOf("mp4", "mkv", "webm")) }
-                        ?.sortedByDescending { it.length() }
-                        .orEmpty()
-
-                    val finalFile = outputFiles.firstOrNull {
-                        if (mode == MediaMode.AUDIO) it.extension.lowercase() == audioCodec.ext else it.extension.lowercase() in setOf("mp4", "mkv", "webm")
-                    } ?: tempDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.maxByOrNull { it.length() }
-                    ?: throw IllegalStateException("Output file was not created by FFmpeg/yt-dlp.")
-
+                    reportProgress(DownloadStage.SAVING, 98f, "Finalizing", 0L, force = true)
                     val saved = MediaStoreSaver.saveFileToDeviceStorage(
                         context = applicationContext,
                         sourceFile = finalFile,
@@ -495,9 +457,310 @@ class DownloadWorker(
             }
             Result.failure()
         } finally {
-            // Guaranteed temp/partial file cleanup on every exit path
             runCatching { tempDir.deleteRecursively() }
         }
+    }
+
+    private fun tryDirectOkHttpPipeline(
+        app: PulseTubeApp,
+        spec: DirectStreamSpec?,
+        mode: MediaMode,
+        title: String,
+        tempDir: File,
+        audioCodec: AudioCodecFormat,
+        audioBitrate: Int,
+        embedCover: Boolean,
+        reportProgress: (DownloadStage, Float, String, Long, Boolean) -> Unit
+    ): File? {
+        if (spec == null) return null
+        val safeBase = MediaUrlValidator.sanitizeFilename(title)
+
+        return runCatching {
+            if (mode == MediaMode.AUDIO) {
+                val audUrl = spec.audioUrl ?: return null
+                if (!MediaUrlValidator.isSafeExternalUrl(audUrl)) return null
+                val rawAudio = File(tempDir, "raw_audio.${spec.audioExt}")
+                downloadChunkedWithProgress(
+                    extractor = app.mediaExtractor,
+                    url = audUrl,
+                    destFile = rawAudio,
+                    stage = DownloadStage.DOWNLOADING_AUDIO,
+                    startPct = 2f,
+                    endPct = 86f,
+                    reportProgress = reportProgress
+                )
+
+                var coverFile: File? = null
+                if (embedCover && !spec.thumbnailUrl.isNullOrBlank() && MediaUrlValidator.isSafeExternalUrl(spec.thumbnailUrl)) {
+                    val candidateCover = File(tempDir, "cover.jpg")
+                    if (runCatching { downloadDirectFile(app.mediaExtractor, spec.thumbnailUrl, candidateCover) }.isSuccess) {
+                        coverFile = candidateCover
+                    }
+                }
+
+                reportProgress(DownloadStage.MERGING_FFMPEG, 92f, "FFmpeg", 0L, true)
+                val outAudio = File(tempDir, "$safeBase.${audioCodec.ext}")
+                NativeFfmpegRunner.convertAudio(
+                    context = applicationContext,
+                    inputAudio = rawAudio,
+                    coverImage = coverFile,
+                    outputFile = outAudio,
+                    codec = audioCodec,
+                    bitrateKbps = audioBitrate
+                )
+                outAudio
+            } else {
+                val vidUrl = spec.videoUrl ?: return null
+                if (!MediaUrlValidator.isSafeExternalUrl(vidUrl)) return null
+                val audUrl = spec.audioUrl
+
+                if (audUrl == null) {
+                    // Single muxed stream (e.g. Twitter MP4 / IG MP4 / 720p muxed YT)
+                    val outMp4 = File(tempDir, "$safeBase.${spec.videoExt}")
+                    downloadChunkedWithProgress(
+                        extractor = app.mediaExtractor,
+                        url = vidUrl,
+                        destFile = outMp4,
+                        stage = DownloadStage.DOWNLOADING,
+                        startPct = 2f,
+                        endPct = 95f,
+                        reportProgress = reportProgress
+                    )
+                    outMp4
+                } else {
+                    if (!MediaUrlValidator.isSafeExternalUrl(audUrl)) return null
+                    val rawVideo = File(tempDir, "raw_video.${spec.videoExt}")
+                    val rawAudio = File(tempDir, "raw_audio.${spec.audioExt}")
+
+                    downloadChunkedWithProgress(
+                        extractor = app.mediaExtractor,
+                        url = vidUrl,
+                        destFile = rawVideo,
+                        stage = DownloadStage.DOWNLOADING,
+                        startPct = 2f,
+                        endPct = 74f,
+                        reportProgress = reportProgress
+                    )
+                    downloadChunkedWithProgress(
+                        extractor = app.mediaExtractor,
+                        url = audUrl,
+                        destFile = rawAudio,
+                        stage = DownloadStage.DOWNLOADING_AUDIO,
+                        startPct = 74f,
+                        endPct = 92f,
+                        reportProgress = reportProgress
+                    )
+
+                    reportProgress(DownloadStage.MERGING_FFMPEG, 95f, "FFmpeg", 0L, true)
+                    val mergedMp4 = File(tempDir, "$safeBase.mp4")
+                    NativeFfmpegRunner.mergeVideoAndAudio(
+                        context = applicationContext,
+                        videoFile = rawVideo,
+                        audioFile = rawAudio,
+                        outputMp4 = mergedMp4
+                    )
+                    mergedMp4
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun downloadChunkedWithProgress(
+        extractor: MediaExtractor,
+        url: String,
+        destFile: File,
+        stage: DownloadStage,
+        startPct: Float,
+        endPct: Float,
+        reportProgress: (DownloadStage, Float, String, Long, Boolean) -> Unit
+    ) {
+        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        val chunkSize = 2L * 1024L * 1024L // 2 MB Range windows avoid YouTube single-socket throttling
+        var offset = 0L
+        var totalLength = -1L
+        val startedNs = System.nanoTime()
+
+        FileOutputStream(destFile).use { fos ->
+            while (!isStopped) {
+                val rangeEnd = if (totalLength > 0L) {
+                    minOf(offset + chunkSize - 1L, totalLength - 1L)
+                } else {
+                    offset + chunkSize - 1L
+                }
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", ua)
+                    .header("Range", "bytes=$offset-$rangeEnd")
+                    .build()
+
+                extractor.httpClient.newCall(req).execute().use { resp ->
+                    if (resp.code == 416) {
+                        return
+                    }
+                    if (!resp.isSuccessful && resp.code != 206) {
+                        throw IllegalStateException("HTTP ${resp.code} on direct stream")
+                    }
+
+                    val contentRange = resp.header("Content-Range")
+                    if (contentRange != null) {
+                        val slashTotal = contentRange.substringAfter("/", "").toLongOrNull()
+                        if (slashTotal != null && slashTotal > 0L) {
+                            totalLength = slashTotal
+                        }
+                    } else if (totalLength < 0L) {
+                        val len = resp.body?.contentLength() ?: -1L
+                        if (len > 0L) totalLength = len
+                    }
+
+                    val isPartial = resp.code == 206
+                    val stream = resp.body?.byteStream() ?: throw IllegalStateException("Empty stream body")
+                    val buf = ByteArray(32 * 1024)
+                    var readInChunk = 0L
+                    while (true) {
+                        if (isStopped) throw CancellationException("Cancelled")
+                        val n = stream.read(buf)
+                        if (n == -1) break
+                        fos.write(buf, 0, n)
+                        offset += n
+                        readInChunk += n
+
+                        val frac = if (totalLength > 0L) (offset.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f) else 0.35f
+                        val pct = startPct + (endPct - startPct) * frac
+                        val elapsedSec = ((System.nanoTime() - startedNs) / 1_000_000_000.0).coerceAtLeast(0.1)
+                        val bytesPerSec = offset / elapsedSec
+                        val speedStr = formatSpeed(bytesPerSec)
+                        val etaSec = if (totalLength > offset && bytesPerSec > 1024.0) {
+                            ((totalLength - offset) / bytesPerSec).toLong()
+                        } else 0L
+                        reportProgress(stage, pct, speedStr, etaSec, false)
+                    }
+
+                    if (!isPartial || (totalLength > 0L && offset >= totalLength) || readInChunk == 0L) {
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    private fun runYtDlpFallbackPipeline(
+        app: PulseTubeApp,
+        recordId: String,
+        url: String,
+        title: String,
+        platform: MediaPlatform,
+        mode: MediaMode,
+        formatSelector: String,
+        audioCodec: AudioCodecFormat,
+        audioBitrate: Int,
+        embedCover: Boolean,
+        tempDir: File,
+        reportProgress: (DownloadStage, Float, String, Long, Boolean) -> Unit
+    ): File {
+        reportProgress(
+            if (mode == MediaMode.AUDIO) DownloadStage.DOWNLOADING_AUDIO else DownloadStage.DOWNLOADING,
+            3f,
+            "Starting...",
+            0L,
+            true
+        )
+
+        val safeBase = MediaUrlValidator.sanitizeFilename(title)
+        val outputTemplate = "${tempDir.absolutePath}/$safeBase.%(ext)s"
+        val cookieFile = app.cookieVault.getCookieFile(platform)
+
+        fun buildRequest(playerClientOverride: String?, includeCookies: Boolean): YoutubeDLRequest {
+            return YoutubeDLRequest(url).apply {
+                addOption("-o", outputTemplate)
+                addOption("--no-playlist")
+                addOption("--no-warnings")
+                addOption("--ignore-config")
+                addOption("--newline")
+                addOption("--progress")
+                addOption("--retries", "5")
+                addOption("--fragment-retries", "5")
+                if (includeCookies && cookieFile != null && cookieFile.exists()) {
+                    addOption("--cookies", cookieFile.absolutePath)
+                }
+                if (!playerClientOverride.isNullOrBlank()) {
+                    addOption("--extractor-args", "youtube:player_client=$playerClientOverride")
+                }
+
+                if (mode == MediaMode.AUDIO) {
+                    addOption("-f", "bestaudio/best")
+                    addOption("-x")
+                    addOption("--audio-format", audioCodec.ytDlpFormat)
+                    addOption("--audio-quality", "${audioBitrate}K")
+                    if (embedCover && audioCodec != AudioCodecFormat.WAV) {
+                        addOption("--embed-thumbnail")
+                        addOption("--add-metadata")
+                    }
+                } else {
+                    addOption("-f", formatSelector)
+                    addOption("--merge-output-format", "mp4")
+                }
+            }
+        }
+
+        val pctLineRegex = Regex("\\[download\\]\\s+([0-9]+\\.?[0-9]*)%")
+        val speedRegex = Regex("([0-9]+\\.?[0-9]*\\s*[KMG]i?B/s)")
+
+        fun runYtDlp(req: YoutubeDLRequest) {
+            YoutubeDL.getInstance().execute(req, recordId) { progress, etaInSeconds, line ->
+                val lower = line.lowercase()
+                val isMerging = "[merger]" in lower || "[extractaudio]" in lower || "[ffmpeg]" in lower || "merging formats" in lower
+                val parsedPct = pctLineRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()
+                val rawPct = when {
+                    isMerging -> 96f
+                    progress >= 0f -> progress.coerceIn(0f, 95f)
+                    parsedPct != null -> parsedPct.coerceIn(0f, 95f)
+                    else -> -1f
+                }
+                val speedMatch = speedRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                val stage = when {
+                    isMerging -> DownloadStage.MERGING_FFMPEG
+                    mode == MediaMode.AUDIO -> DownloadStage.DOWNLOADING_AUDIO
+                    else -> DownloadStage.DOWNLOADING
+                }
+                if (rawPct >= 0f) {
+                    reportProgress(stage, rawPct, speedMatch, etaInSeconds.coerceAtLeast(0L), isMerging)
+                }
+            }
+        }
+
+        try {
+            runYtDlp(buildRequest(playerClientOverride = null, includeCookies = true))
+        } catch (firstErr: Throwable) {
+            if (isStopped) throw firstErr
+            val msgLow = firstErr.message?.lowercase().orEmpty()
+            val isYt403OrStreamErr = (platform == MediaPlatform.YOUTUBE || platform == MediaPlatform.YOUTUBE_MUSIC) &&
+                ("403" in msgLow || "forbidden" in msgLow || "unable to download video data" in msgLow)
+            if (!isYt403OrStreamErr) throw firstErr
+
+            tempDir.listFiles()?.forEach { runCatching { it.delete() } }
+            reportProgress(DownloadStage.DOWNLOADING, 3f, "Switching client...", 0L, true)
+            app.forceUpdateYtDlpNow()
+            try {
+                runYtDlp(buildRequest(playerClientOverride = "android_vr,tv_embedded,web_safari", includeCookies = false))
+            } catch (secondErr: Throwable) {
+                if (isStopped || cookieFile == null) throw secondErr
+                tempDir.listFiles()?.forEach { runCatching { it.delete() } }
+                runYtDlp(buildRequest(playerClientOverride = "mweb,web_safari", includeCookies = true))
+            }
+        }
+
+        val outputFiles = tempDir.listFiles()
+            ?.filter {
+                it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") &&
+                    ((mode == MediaMode.AUDIO && it.extension.lowercase() == audioCodec.ext) ||
+                        (mode == MediaMode.VIDEO && it.extension.lowercase() in setOf("mp4", "mkv", "webm")))
+            }
+            ?.sortedByDescending { it.length() }
+            .orEmpty()
+
+        return outputFiles.firstOrNull()
+            ?: tempDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.maxByOrNull { it.length() }
+            ?: throw IllegalStateException("Output file was not created by FFmpeg/yt-dlp.")
     }
 
     private fun downloadDirectFile(extractor: MediaExtractor, url: String, destFile: File) {
@@ -517,6 +780,11 @@ class DownloadWorker(
                 }
             }
         }
+    }
+
+    private fun formatSpeed(bytesPerSec: Double): String {
+        val mb = bytesPerSec / (1024.0 * 1024.0)
+        return if (mb >= 1.0) String.format("%.1f MB/s", mb) else String.format("%.0f KB/s", (bytesPerSec / 1024.0).coerceAtLeast(1.0))
     }
 
     private fun createForegroundInfo(notifId: Int, title: String, progress: Int, stageText: String): ForegroundInfo {

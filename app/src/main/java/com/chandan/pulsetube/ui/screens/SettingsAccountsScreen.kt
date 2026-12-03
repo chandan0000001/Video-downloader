@@ -67,6 +67,7 @@ fun SettingsAccountsScreen(
     cookieStatuses: Map<MediaPlatform, CookieAccountStatus>,
     settings: AppSettings,
     isUpdatingEngine: Boolean,
+    onPrivacyClick: () -> Unit,
     onSignInPlatform: (MediaPlatform) -> Unit,
     onClearPlatform: (MediaPlatform) -> Unit,
     onImportCookiesFile: (MediaPlatform, String) -> Unit,
@@ -96,7 +97,7 @@ fun SettingsAccountsScreen(
         contentPadding = PaddingValues(bottom = 110.dp)
     ) {
         item {
-            PulseTubeHeader(rightBadgeText = "On-Device • Unlimited")
+            PulseTubeHeader(onPrivacyClick = onPrivacyClick)
         }
 
         item {

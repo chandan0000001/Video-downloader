@@ -21,6 +21,7 @@ import com.chandan.pulsetube.core.url.MediaUrlValidator
 import com.chandan.pulsetube.core.url.ParsedMediaLink
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,7 @@ data class PulseUiState(
     val pendingRetryUrl: String? = null,
     val blockedNotice: RestrictionNotice? = null,
     val webViewLoginPlatform: MediaPlatform? = null,
+    val showPrivacyPolicy: Boolean = false,
     val isUpdatingYtDlp: Boolean = false,
     val bannerMessage: String? = null
 )
@@ -73,12 +75,29 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
     val recentSearches: StateFlow<List<SearchResultItem>> = app.database.recentSearches
     val cookieStatuses: StateFlow<Map<MediaPlatform, CookieAccountStatus>> = app.cookieVault.statuses
     val settings: StateFlow<AppSettings> = app.settingsStore.settings
+    val isEngineReady: StateFlow<Boolean> = app.engineReadyFlow
 
     private val _uiState = MutableStateFlow(PulseUiState())
     val uiState: StateFlow<PulseUiState> = _uiState.asStateFlow()
 
+    private var activeOperationJob: Job? = null
+
     fun selectTab(tab: MainTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun openPrivacyPolicy() {
+        _uiState.update { it.copy(showPrivacyPolicy = true) }
+    }
+
+    fun closePrivacyPolicy() {
+        _uiState.update { it.copy(showPrivacyPolicy = false) }
+    }
+
+    fun cancelActiveFetch() {
+        activeOperationJob?.cancel()
+        activeOperationJob = null
+        _uiState.update { it.copy(isBusyExtracting = false, busyStatusText = "") }
     }
 
     fun setInputMode(mode: InputMode) {
@@ -96,14 +115,12 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
         val currentMode = _uiState.value.inputMode
         val extracted = MediaUrlValidator.extractFirstUrl(value)
         if (currentMode == InputMode.URL) {
-            // In URL mode, keep ONLY the clean URL if the user pasted share text + URL
             val cleaned = extracted ?: value.trim()
             val validation = if (cleaned.isNotEmpty()) validateUrl(cleaned) else UrlValidationUi()
             _uiState.update {
                 it.copy(queryInput = cleaned, urlValidation = validation)
             }
         } else {
-            // If user pastes a URL while on Search tab, switch cleanly to URL mode with ONLY the URL
             if (extracted != null) {
                 val validation = validateUrl(extracted)
                 _uiState.update {
@@ -240,6 +257,21 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
         extractLink(item.url, preferredMode = mode)
     }
 
+    fun deleteRecentSearch(id: String) {
+        app.database.deleteRecentSearch(id)
+        _uiState.update { it.copy(bannerMessage = "Removed from search history.") }
+    }
+
+    fun deleteRecentSearches(ids: Set<String>) {
+        app.database.deleteRecentSearches(ids)
+        _uiState.update { it.copy(bannerMessage = "Deleted ${ids.size} search item(s).") }
+    }
+
+    fun clearAllRecentSearches() {
+        app.database.clearRecentSearches()
+        _uiState.update { it.copy(bannerMessage = "Local search history cleared.") }
+    }
+
     fun submitCurrentInput() {
         val state = _uiState.value
         val raw = state.queryInput.trim()
@@ -279,26 +311,21 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun awaitEngineReady(): Boolean {
         var waited = 0L
         while (!app.isEngineReady && waited < 15_000L) {
-            delay(200L)
-            waited += 200L
+            delay(150L)
+            waited += 150L
         }
         return app.isEngineReady
     }
 
     private fun runSearch(query: String) {
-        viewModelScope.launch {
+        activeOperationJob?.cancel()
+        activeOperationJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isBusyExtracting = true,
-                    busyStatusText = "Searching on-device...",
+                    busyStatusText = "Searching tracks on-device...",
                     bannerMessage = null
                 )
-            }
-            if (!awaitEngineReady()) {
-                _uiState.update {
-                    it.copy(isBusyExtracting = false, bannerMessage = "On-device media engine is still warming up. Please try again.")
-                }
-                return@launch
             }
             val filter = _uiState.value.selectedSearchPlatform
             val targetPlatform = if (filter == MediaPlatform.YOUTUBE) MediaPlatform.YOUTUBE else MediaPlatform.YOUTUBE_MUSIC
@@ -325,21 +352,22 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun extractLink(rawUrl: String, preferredMode: MediaMode) {
-        viewModelScope.launch {
+        activeOperationJob?.cancel()
+        activeOperationJob = viewModelScope.launch {
+            val label = if (preferredMode == MediaMode.AUDIO) "Preparing audio formats..." else "Fetching media formats..."
             _uiState.update {
                 it.copy(
                     isBusyExtracting = true,
-                    busyStatusText = "Inspecting media formats on-device...",
+                    busyStatusText = label,
                     bannerMessage = null,
                     blockedNotice = null,
                     authPromptNotice = null
                 )
             }
-            if (!awaitEngineReady()) {
-                _uiState.update {
-                    it.copy(isBusyExtracting = false, bannerMessage = "On-device engine is still initializing. Try in 2 seconds.")
-                }
-                return@launch
+            val parsed = MediaUrlValidator.parseLink(rawUrl)
+            // Non-YouTube links or playlists may need yt-dlp ready
+            if (parsed !is ParsedMediaLink.YouTubeVideo) {
+                awaitEngineReady()
             }
 
             when (val outcome = app.mediaExtractor.extractPreview(rawUrl)) {
@@ -422,8 +450,24 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
         app.downloadController.cancelDownload(recordId)
     }
 
-    fun deleteDownload(recordId: String) {
-        app.downloadController.deleteDownloadRecord(recordId)
+    fun deleteDownload(recordId: String, deleteDeviceFile: Boolean = false) {
+        app.downloadController.deleteDownloadRecord(recordId, deleteDeviceFile)
+        _uiState.update { it.copy(bannerMessage = if (deleteDeviceFile) "Removed record & deleted device file." else "Removed from list.") }
+    }
+
+    fun deleteDownloads(recordIds: Set<String>, deleteDeviceFiles: Boolean = false) {
+        recordIds.forEach { id ->
+            app.downloadController.deleteDownloadRecord(id, deleteDeviceFiles)
+        }
+        _uiState.update {
+            it.copy(
+                bannerMessage = if (deleteDeviceFiles) {
+                    "Deleted ${recordIds.size} item(s) and device files."
+                } else {
+                    "Removed ${recordIds.size} item(s) from list."
+                }
+            )
+        }
     }
 
     fun retryDownload(record: DownloadRecord) {
@@ -438,10 +482,11 @@ class PulseTubeViewModel(application: Application) : AndroidViewModel(applicatio
             record.formatLabel.equals("M4A", true) -> "audio/mp4"
             record.formatLabel.equals("WAV", true) -> "audio/wav"
             record.formatLabel.equals("Photo", true) -> "image/*"
-            else -> "video/mp4"
+            else -> "video/*"
         }
-        if (!MediaStoreSaver.openMedia(app, uri, mime)) {
-            _uiState.update { it.copy(bannerMessage = "No player app found for this file.") }
+        val err = MediaStoreSaver.openMedia(app, uri, mime)
+        if (err != null) {
+            _uiState.update { it.copy(bannerMessage = err) }
         }
     }
 

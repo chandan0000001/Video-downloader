@@ -17,6 +17,9 @@ import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class PulseTubeApp : Application() {
@@ -37,6 +40,9 @@ class PulseTubeApp : Application() {
         private set
     lateinit var downloadController: DownloadController
         private set
+
+    private val _engineReadyFlow = MutableStateFlow(false)
+    val engineReadyFlow: StateFlow<Boolean> = _engineReadyFlow.asStateFlow()
 
     @Volatile
     var isEngineReady: Boolean = false
@@ -65,12 +71,15 @@ class PulseTubeApp : Application() {
                 FFmpeg.getInstance().init(this@PulseTubeApp)
                 Aria2c.getInstance().init(this@PulseTubeApp)
                 isEngineReady = true
+                _engineReadyFlow.value = true
                 Log.i("PulseTubeApp", "YoutubeDL + FFmpeg + Aria2c initialized on-device")
 
                 // Keep bundled yt-dlp fresh so YouTube doesn't reject old client signatures with 403
                 ensureYtDlpUpdatedOnce()
             }.onFailure { err ->
                 Log.e("PulseTubeApp", "Engine init error", err)
+                isEngineReady = true
+                _engineReadyFlow.value = true
             }
         }
     }
