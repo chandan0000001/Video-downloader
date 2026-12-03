@@ -42,6 +42,10 @@ class PulseTubeApp : Application() {
     var isEngineReady: Boolean = false
         private set
 
+    @Volatile
+    var hasUpdatedYtDlpThisSession: Boolean = false
+        private set
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
@@ -62,9 +66,46 @@ class PulseTubeApp : Application() {
                 Aria2c.getInstance().init(this@PulseTubeApp)
                 isEngineReady = true
                 Log.i("PulseTubeApp", "YoutubeDL + FFmpeg + Aria2c initialized on-device")
+
+                // Keep bundled yt-dlp fresh so YouTube doesn't reject old client signatures with 403
+                ensureYtDlpUpdatedOnce()
             }.onFailure { err ->
                 Log.e("PulseTubeApp", "Engine init error", err)
             }
+        }
+    }
+
+    @Synchronized
+    fun ensureYtDlpUpdatedOnce() {
+        if (hasUpdatedYtDlpThisSession) return
+        val prefs = getSharedPreferences("pulsetube_engine", MODE_PRIVATE)
+        val lastUpdateMs = prefs.getLong("ytdlp_updated_ms", 0L)
+        val sixHoursMs = 6L * 3600L * 1000L
+        if (System.currentTimeMillis() - lastUpdateMs < sixHoursMs) {
+            hasUpdatedYtDlpThisSession = true
+            return
+        }
+        runCatching {
+            val status = YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel.STABLE)
+            Log.i("PulseTubeApp", "yt-dlp auto-update status: $status")
+            prefs.edit().putLong("ytdlp_updated_ms", System.currentTimeMillis()).apply()
+            hasUpdatedYtDlpThisSession = true
+        }.onFailure { err ->
+            Log.w("PulseTubeApp", "yt-dlp auto-update failed (will retry later): ${err.message}")
+        }
+    }
+
+    fun forceUpdateYtDlpNow() {
+        runCatching {
+            val status = YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel.STABLE)
+            Log.i("PulseTubeApp", "yt-dlp forced update status: $status")
+            getSharedPreferences("pulsetube_engine", MODE_PRIVATE)
+                .edit()
+                .putLong("ytdlp_updated_ms", System.currentTimeMillis())
+                .apply()
+            hasUpdatedYtDlpThisSession = true
+        }.onFailure { err ->
+            Log.w("PulseTubeApp", "yt-dlp forced update error: ${err.message}")
         }
     }
 

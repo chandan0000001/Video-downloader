@@ -135,7 +135,9 @@ class MainActivity : ComponentActivity() {
                                     MainTab.HOME -> HomeSearchScreen(
                                         uiState = uiState,
                                         recentSearches = recentSearches,
+                                        onSetInputMode = viewModel::setInputMode,
                                         onQueryChange = viewModel::updateQueryInput,
+                                        onPasteClipboard = viewModel::pasteUrlFromClipboard,
                                         onSubmitQuery = viewModel::submitCurrentInput,
                                         onSelectPlatform = viewModel::selectSearchPlatform,
                                         onQuickSelectItem = viewModel::onQuickResultSelected

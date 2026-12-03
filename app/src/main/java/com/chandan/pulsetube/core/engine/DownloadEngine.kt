@@ -325,59 +325,101 @@ class DownloadWorker(
                     val outputTemplate = "${tempDir.absolutePath}/$safeBase.%(ext)s"
                     val cookieFile = app.cookieVault.getCookieFile(platform)
 
-                    val req = YoutubeDLRequest(url).apply {
-                        addOption("-o", outputTemplate)
-                        addOption("--no-playlist")
-                        addOption("--no-warnings")
-                        addOption("--ignore-config")
-                        addOption("--newline")
-                        if (cookieFile != null && cookieFile.exists()) {
-                            addOption("--cookies", cookieFile.absolutePath)
-                        }
-
-                        if (mode == MediaMode.AUDIO) {
-                            addOption("-f", "bestaudio/best")
-                            addOption("-x")
-                            addOption("--audio-format", audioCodec.ytDlpFormat)
-                            addOption("--audio-quality", "${audioBitrate}K")
-                            if (embedCover && audioCodec != AudioCodecFormat.WAV) {
-                                addOption("--embed-thumbnail")
-                                addOption("--add-metadata")
+                    fun buildRequest(playerClientOverride: String?, includeCookies: Boolean): YoutubeDLRequest {
+                        return YoutubeDLRequest(url).apply {
+                            addOption("-o", outputTemplate)
+                            addOption("--no-playlist")
+                            addOption("--no-warnings")
+                            addOption("--ignore-config")
+                            addOption("--newline")
+                            addOption("--progress")
+                            addOption("--retries", "5")
+                            addOption("--fragment-retries", "5")
+                            addOption("--concurrent-fragments", "4")
+                            if (includeCookies && cookieFile != null && cookieFile.exists()) {
+                                addOption("--cookies", cookieFile.absolutePath)
                             }
-                        } else {
-                            addOption("-f", formatSelector)
-                            addOption("--merge-output-format", "mp4")
-                            addOption("--downloader", "aria2c")
-                            addOption("--downloader-args", "aria2c:--max-connection-per-server=8 --min-split-size=2M")
+                            if (!playerClientOverride.isNullOrBlank()) {
+                                addOption("--extractor-args", "youtube:player_client=$playerClientOverride")
+                            }
+
+                            if (mode == MediaMode.AUDIO) {
+                                addOption("-f", "bestaudio/best")
+                                addOption("-x")
+                                addOption("--audio-format", audioCodec.ytDlpFormat)
+                                addOption("--audio-quality", "${audioBitrate}K")
+                                if (embedCover && audioCodec != AudioCodecFormat.WAV) {
+                                    addOption("--embed-thumbnail")
+                                    addOption("--add-metadata")
+                                }
+                            } else {
+                                addOption("-f", formatSelector)
+                                addOption("--merge-output-format", "mp4")
+                            }
                         }
                     }
 
-                    YoutubeDL.getInstance().execute(req, recordId) { progress, etaInSeconds, line ->
-                        val lower = line.lowercase()
-                        val isMerging = "[merger]" in lower || "[extractaudio]" in lower || "[ffmpeg]" in lower || "merging formats" in lower
-                        val speedMatch = Regex("([0-9]+\\.?[0-9]*\\s*[KMG]i?B/s)").find(line)?.groupValues?.getOrNull(1) ?: ""
-                        val pct = if (isMerging) 96f else progress.coerceIn(0f, 95f)
-                        val stage = when {
-                            isMerging -> DownloadStage.MERGING_FFMPEG
-                            mode == MediaMode.AUDIO -> DownloadStage.DOWNLOADING_AUDIO
-                            else -> DownloadStage.DOWNLOADING
-                        }
+                    val pctLineRegex = Regex("\\[download\\]\\s+([0-9]+\\.?[0-9]*)%")
+                    val speedRegex = Regex("([0-9]+\\.?[0-9]*\\s*[KMG]i?B/s)")
 
-                        val now = System.currentTimeMillis()
-                        if (now - lastUiUpdateMs > 300L || isMerging) {
-                            lastUiUpdateMs = now
-                            updateRecord {
-                                it.copy(
-                                    stageName = stage.name,
-                                    progressPercent = maxOf(it.progressPercent, pct),
-                                    speedText = if (speedMatch.isNotEmpty()) speedMatch else it.speedText,
-                                    etaSeconds = etaInSeconds.coerceAtLeast(0L)
-                                )
+                    fun runYtDlp(req: YoutubeDLRequest) {
+                        YoutubeDL.getInstance().execute(req, recordId) { progress, etaInSeconds, line ->
+                            val lower = line.lowercase()
+                            val isMerging = "[merger]" in lower || "[extractaudio]" in lower || "[ffmpeg]" in lower || "merging formats" in lower
+                            val parsedPct = pctLineRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()
+                            val rawPct = when {
+                                isMerging -> 96f
+                                progress >= 0f -> progress.coerceIn(0f, 95f)
+                                parsedPct != null -> parsedPct.coerceIn(0f, 95f)
+                                else -> -1f
                             }
-                            runCatching {
-                                val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                                nm.notify(notifId, buildProgressNotification(title, pct.toInt(), stage.label))
+                            val speedMatch = speedRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                            val stage = when {
+                                isMerging -> DownloadStage.MERGING_FFMPEG
+                                mode == MediaMode.AUDIO -> DownloadStage.DOWNLOADING_AUDIO
+                                else -> DownloadStage.DOWNLOADING
                             }
+
+                            val now = System.currentTimeMillis()
+                            if (now - lastUiUpdateMs > 220L || isMerging || rawPct >= 95f) {
+                                lastUiUpdateMs = now
+                                updateRecord { cur ->
+                                    val nextPct = if (rawPct >= 0f) maxOf(cur.progressPercent, rawPct) else cur.progressPercent
+                                    cur.copy(
+                                        stageName = stage.name,
+                                        progressPercent = nextPct,
+                                        speedText = if (speedMatch.isNotEmpty()) speedMatch else cur.speedText,
+                                        etaSeconds = etaInSeconds.coerceAtLeast(0L)
+                                    )
+                                }
+                                runCatching {
+                                    val curPct = app.database.downloads.value.firstOrNull { it.id == recordId }?.progressPercent?.toInt() ?: 0
+                                    val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                                    nm.notify(notifId, buildProgressNotification(title, curPct, stage.label))
+                                }
+                            }
+                        }
+                    }
+
+                    try {
+                        runYtDlp(buildRequest(playerClientOverride = null, includeCookies = true))
+                    } catch (firstErr: Throwable) {
+                        if (isStopped) throw firstErr
+                        val msgLow = firstErr.message?.lowercase().orEmpty()
+                        val isYt403OrStreamErr = (platform == MediaPlatform.YOUTUBE || platform == MediaPlatform.YOUTUBE_MUSIC) &&
+                            ("403" in msgLow || "forbidden" in msgLow || "unable to download video data" in msgLow)
+                        if (!isYt403OrStreamErr) throw firstErr
+
+                        // Clean partial chunks, ensure yt-dlp is latest, and retry with Android VR / TV / Web Safari clients
+                        tempDir.listFiles()?.forEach { runCatching { it.delete() } }
+                        updateRecord { it.copy(progressPercent = 2f, speedText = "Switching YT client...") }
+                        app.forceUpdateYtDlpNow()
+                        try {
+                            runYtDlp(buildRequest(playerClientOverride = "android_vr,tv_embedded,web_safari", includeCookies = false))
+                        } catch (secondErr: Throwable) {
+                            if (isStopped || cookieFile == null) throw secondErr
+                            tempDir.listFiles()?.forEach { runCatching { it.delete() } }
+                            runYtDlp(buildRequest(playerClientOverride = "mweb,web_safari", includeCookies = true))
                         }
                     }
 
