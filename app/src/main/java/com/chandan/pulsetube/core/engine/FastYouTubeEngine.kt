@@ -150,7 +150,13 @@ object FastYouTubeEngine {
             val audioBytes = bestAudio?.itagItem?.contentLength?.takeIf { it > 0L } ?: 0L
 
             val durationSec = info.duration.coerceAtLeast(0L)
-            val thumb = info.thumbnails.maxByOrNull { it.width }?.url
+            val videoId = canonicalUrl.substringAfter("v=").substringBefore("&").ifBlank { null }
+            val thumb = info.thumbnails
+                .filter { it.url.startsWith("http") }
+                .sortedByDescending { it.width }
+                .firstOrNull { !it.url.contains("maxresdefault", ignoreCase = true) }?.url
+                ?: info.thumbnails.maxByOrNull { it.width }?.url
+                ?: videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
 
             val videoOptions = buildVideoOptions(
                 videoOnly = info.videoOnlyStreams,
@@ -161,8 +167,11 @@ object FastYouTubeEngine {
                 durationSec = durationSec
             )
 
-            if (videoOptions.isEmpty() && audioUrl == null) {
-                return FastYouTubeResult.FallbackToYtDlp("No direct progressive streams resolved")
+            val onlyLowMuxed = videoOptions.all { it.height <= 360 } && info.videoOnlyStreams.none {
+                it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
+            }
+            if (videoOptions.isEmpty() || onlyLowMuxed) {
+                return FastYouTubeResult.FallbackToYtDlp("Adaptive HD streams incomplete in NewPipe")
             }
 
             FastYouTubeResult.Success(
@@ -224,16 +233,16 @@ object FastYouTubeEngine {
         )
 
         val options = mutableListOf<VideoFormatOption>()
-        for ((targetH, meta) in buckets) {
+        for ((targetTier, meta) in buckets) {
             val matching = candidates
-                .filter { kotlin.math.abs(it.height - targetH) <= 50 }
+                .filter { VideoResolutionTier.classify(it.width, it.height, it.resolution) == targetTier }
                 .sortedWith(
                     compareByDescending<VideoStream> { it.format?.suffix.equals("mp4", ignoreCase = true) }
                         .thenByDescending { it.fps }
                         .thenByDescending { it.bitrate }
                 )
             val chosen = matching.firstOrNull() ?: continue
-            val isMuxed = chosen in muxed && chosen.height <= 720
+            val isMuxed = chosen in muxed && targetTier <= 720
             val needsAudio = !isMuxed || bestAudioUrl != null
             if (!isMuxed && bestAudioUrl == null) continue
 
@@ -242,7 +251,7 @@ object FastYouTubeEngine {
                 val total = if (isMuxed) vLen else vLen + bestAudioBytes
                 formatSize(total)
             } else {
-                val kbps = when (targetH) {
+                val kbps = when (targetTier) {
                     2160 -> 14000
                     1440 -> 8000
                     1080 -> 4000
@@ -253,14 +262,15 @@ object FastYouTubeEngine {
                 estimateSizeText(durationSec, kbps)
             }
 
+            val dimCap = VideoResolutionTier.maxDimForTier(targetTier)
             options += VideoFormatOption(
-                resolution = "${targetH}p",
+                resolution = "${targetTier}p",
                 label = meta.first,
                 techDetail = "${chosen.fps}fps • ${chosen.codec ?: meta.second}",
                 estimatedSizeText = estSize,
-                formatSelector = "bestvideo[height<=$targetH][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$targetH]+bestaudio/best[height<=$targetH]/best",
+                formatSelector = "bestvideo[width<=$dimCap][height<=$dimCap]+bestaudio/bestvideo[height<=$targetTier]+bestaudio/best",
                 badge = meta.third,
-                height = targetH,
+                height = targetTier,
                 directVideoUrl = chosen.content,
                 directVideoExt = chosen.format?.suffix ?: "mp4",
                 directAudioUrl = if (isMuxed) null else if (needsAudio) bestAudioUrl else null,
@@ -287,5 +297,52 @@ object FastYouTubeEngine {
         val m = (seconds % 3600) / 60
         val s = seconds % 60
         return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
+    }
+}
+
+object VideoResolutionTier {
+    private val labelRegex = Regex("(\\d{3,4})p", RegexOption.IGNORE_CASE)
+
+    fun maxDimForTier(tier: Int): Int = when (tier) {
+        2160 -> 3840
+        1440 -> 2560
+        1080 -> 1920
+        720 -> 1280
+        480 -> 854
+        else -> 640
+    }
+
+    /**
+     * Classifies a video stream into standard tiers (2160, 1440, 1080, 720, 480, 360)
+     * across ALL aspect ratios (16:9, 2:1 cinema, 21:9 ultrawide, 4:3, 9:16 portrait Shorts).
+     */
+    fun classify(width: Int, height: Int, resolutionLabel: String? = null): Int? {
+        val labelNum = labelRegex.find(resolutionLabel.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (labelNum != null) {
+            when (labelNum) {
+                2160 -> return 2160
+                1440 -> return 1440
+                1080 -> return 1080
+                720 -> return 720
+                480 -> return 480
+                360 -> return 360
+            }
+        }
+        val w = width.coerceAtLeast(0)
+        val h = height.coerceAtLeast(0)
+        if (w == 0 && h == 0) return null
+
+        val maxDim = maxOf(w, h)
+        val minDim = if (w > 0 && h > 0) minOf(w, h) else h
+
+        return when {
+            maxDim >= 3600 || minDim >= 1900 -> 2160
+            maxDim >= 2400 || minDim >= 1250 -> 1440
+            maxDim >= 1800 || minDim >= 940 -> 1080
+            maxDim >= 1200 || minDim >= 620 -> 720
+            maxDim >= 800 || minDim >= 410 -> 480
+            maxDim >= 600 || minDim >= 310 -> 360
+            else -> null
+        }
     }
 }

@@ -763,11 +763,14 @@ class MediaExtractor(
             )
         }
 
-        val availableHeights = formats.mapNotNull { el ->
+        val availableTiers = formats.mapNotNull { el ->
             val f = el.jsonObject
             val vcodec = f["vcodec"]?.jsonPrimitive?.contentOrNull ?: "none"
             if (vcodec == "none") return@mapNotNull null
-            f["height"]?.jsonPrimitive?.intOrNull
+            val w = f["width"]?.jsonPrimitive?.intOrNull ?: 0
+            val h = f["height"]?.jsonPrimitive?.intOrNull ?: 0
+            val note = f["format_note"]?.jsonPrimitive?.contentOrNull
+            VideoResolutionTier.classify(w, h, note)
         }.toSet()
 
         val targets = listOf(
@@ -779,19 +782,20 @@ class MediaExtractor(
             360 to Triple("360p", "Data Saver MP4", null)
         )
 
-        val matched = targets.filter { (h, _) ->
-            availableHeights.isEmpty() || availableHeights.any { kotlin.math.abs(it - h) <= 40 || it >= h }
-        }.map { (height, meta) ->
-            val sizeBytes = estimateHeightBytes(formats, height, durationSeconds)
-            val selector = "bestvideo[height<=$height][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$height]+bestaudio/best[height<=$height]/best"
+        val matched = targets.filter { (tier, _) ->
+            availableTiers.isEmpty() || tier in availableTiers || availableTiers.any { it >= tier }
+        }.map { (tier, meta) ->
+            val sizeBytes = estimateHeightBytes(formats, tier, durationSeconds)
+            val dimCap = VideoResolutionTier.maxDimForTier(tier)
+            val selector = "bestvideo[width<=$dimCap][height<=$dimCap][ext=mp4]+bestaudio[ext=m4a]/bestvideo[width<=$dimCap][height<=$dimCap]+bestaudio/best[height<=$tier]/best"
             VideoFormatOption(
-                resolution = "${height}p",
+                resolution = "${tier}p",
                 label = meta.first,
                 techDetail = meta.second,
                 estimatedSizeText = sizeBytes,
                 formatSelector = selector,
                 badge = meta.third,
-                height = height
+                height = tier
             )
         }
 
@@ -806,9 +810,11 @@ class MediaExtractor(
         val bestVideo = formats
             .map { it.jsonObject }
             .filter {
+                val w = it["width"]?.jsonPrimitive?.intOrNull ?: 0
                 val h = it["height"]?.jsonPrimitive?.intOrNull ?: 0
+                val note = it["format_note"]?.jsonPrimitive?.contentOrNull
                 val v = it["vcodec"]?.jsonPrimitive?.contentOrNull ?: "none"
-                v != "none" && h in (targetHeight - 60)..(targetHeight + 60)
+                v != "none" && VideoResolutionTier.classify(w, h, note) == targetHeight
             }
             .maxByOrNull { it["filesize"]?.jsonPrimitive?.longOrNull ?: it["filesize_approx"]?.jsonPrimitive?.longOrNull ?: 0L }
 
