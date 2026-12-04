@@ -1,5 +1,6 @@
 # PulseTube ProGuard Rules
 -keep class com.yausername.** { *; }
+-keep class com.pulsetube.core.engine.NativeMediaBridge { *; }
 -dontwarn com.yausername.**
 -keep class org.mozilla.javascript.** { *; }
 -keep class org.mozilla.classfile.ClassFileWriter

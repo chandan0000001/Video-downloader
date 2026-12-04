@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="external_files" path="." />
-    <files-path name="app_files" path="." />
-    <cache-path name="cache_files" path="." />
+    <external-path name="legacy_movies" path="Movies/PulseTube/" />
+    <external-path name="legacy_music" path="Music/PulseTube/" />
+    <external-path name="legacy_pictures" path="Pictures/PulseTube/" />
+    <cache-path name="app_updates" path="app-updates/" />
 </paths>

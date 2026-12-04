@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(pulsemedia LANGUAGES C CXX)
+
+set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/${ANDROID_ABI}")
+add_library(avutil STATIC IMPORTED)
+set_target_properties(avutil PROPERTIES IMPORTED_LOCATION "${FFMPEG_ROOT}/lib/libavutil.a")
+add_library(avcodec STATIC IMPORTED)
+set_target_properties(avcodec PROPERTIES IMPORTED_LOCATION "${FFMPEG_ROOT}/lib/libavcodec.a")
+add_library(avformat STATIC IMPORTED)
+set_target_properties(avformat PROPERTIES IMPORTED_LOCATION "${FFMPEG_ROOT}/lib/libavformat.a")
+
+add_library(pulsemedia SHARED native_media.cpp)
+target_include_directories(pulsemedia PRIVATE "${FFMPEG_ROOT}/include")
+target_compile_options(pulsemedia PRIVATE -fvisibility=hidden -Wall -Wextra)
+target_link_options(pulsemedia PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
+target_link_libraries(pulsemedia avformat avcodec avutil android log z)

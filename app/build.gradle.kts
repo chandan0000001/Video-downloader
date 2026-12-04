@@ -7,15 +7,17 @@ plugins {
 val releaseKeystore = providers.environmentVariable("PULSETUBE_KEYSTORE")
 
 android {
-    namespace = "com.chandan.pulsetube"
+    namespace = "com.pulsetube"
+    testBuildType = "mediaTest"
     compileSdk = 37
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "com.chandan.pulsetube"
+        applicationId = "com.pulsetube"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.1.2"
+        versionCode = 5
+        versionName = "1.1.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -36,14 +38,21 @@ android {
             storePassword = providers.environmentVariable("PULSETUBE_STORE_PASSWORD").get()
             keyAlias = providers.environmentVariable("PULSETUBE_KEY_ALIAS").get()
             keyPassword = providers.environmentVariable("PULSETUBE_KEY_PASSWORD").get()
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             if (releaseKeystore.isPresent) signingConfig = signingConfigs.getByName("distribution")
             isMinifyEnabled = true
             isShrinkResources = true
+            isDebuggable = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -52,6 +61,11 @@ android {
         create("optimized") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
+        }
+        create("mediaTest") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".mediatest"
+            isDebuggable = true
         }
     }
 
@@ -69,6 +83,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += setOf("**/libpulsemedia.so")
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

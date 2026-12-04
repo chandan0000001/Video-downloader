@@ -5,7 +5,7 @@
 PulseTube is a native Android downloader for YouTube, YouTube Music, Instagram, and X. It uses Kotlin, Jetpack Compose, NewPipe, yt-dlp, and FFmpeg. The phone downloads and processes the media. Public X previews can use the FxTwitter and VxTwitter metadata services.
 
 - Paste or share a supported link to pick video quality, audio format, playlist entries, or Instagram and X post items.
-- Public links usually start without sign-in. For account-restricted media, sign in within PulseTube or import cookies for an account that can access the content. Cookies stay in app-private storage.
+- Public links usually start without sign-in. For account-restricted media, sign in within PulseTube or import cookies for an account that can access the content. Saved Netscape cookie jars are AES-GCM encrypted with an Android Keystore key. yt-dlp receives a short-lived plaintext copy in app-private cache only while it runs; it is deleted when the operation ends and stale copies are cleared at next launch.
 - By default, downloads appear under `Movies/PulseTube`, `Music/PulseTube`, or `Pictures/PulseTube`. Choose a different location under **Settings → Download folder**. The new folder applies to downloads queued after you select it.
 
 ## How downloads work
@@ -82,9 +82,14 @@ flowchart TD
     Parallel --> Process
     Items --> Store["Save finished files"]
     DLP --> Process
-    Process -->|Merge, remux, or audio export| FFmpeg["Merge tracks, remux video, or convert audio with FFmpeg"]
+    Process -->|Compatible stream-copy mux| AndroidMux["Android MediaExtractor + MediaMuxer"]
+    Process -->|Android cannot handle this container| NativeMux["Minimal JNI FFmpeg packet-copy engine"]
+    Process -->|Audio conversion or advanced fallback| Legacy["Bundled legacy FFmpeg runtime"]
     Process -->|File ready| Store
-    FFmpeg --> Store
+    AndroidMux --> Validate["Validate tracks and output"]
+    NativeMux --> Validate
+    Legacy --> Validate
+    Validate --> Store
 
     classDef result fill:#173C38,stroke:#78D6BD,color:#F3FFFB
     class Store result
@@ -126,7 +131,7 @@ sequenceDiagram
     end
 ```
 
-The app shows separate stages for video, audio, processing, and saving. Percentages describe the active transfer or batch. A moving progress bar appears when the total is unknown or the app is processing or saving. **Retry** reopens the media preview so you can confirm a new attempt.
+The app shows separate stages for video, audio, processing, and saving. Percentages describe the active transfer or batch. A moving progress bar appears when the total is unknown or the app is processing or saving. **Retry** reopens the media preview so you can confirm a new attempt. Cancellation and invalid or corrupt inputs do not trigger another media-processing engine; fallback is limited to supported capability or native-load failures.
 
 ### 4. Save, open, and share
 
@@ -161,16 +166,26 @@ Reach the developer on [X as @Chandan87123804](https://x.com/Chandan87123804) or
 ## Build and install
 
 ```bash
-./gradlew testDebugUnitTest assembleOptimized
+app/src/main/cpp/scripts/build-native-media.sh
+app/src/main/cpp/scripts/build-webp-compat.sh
+./gradlew app:testMediaTestUnitTest app:assembleOptimized
 adb shell getprop ro.product.cpu.abilist
 adb install -r app/build/outputs/apk/optimized/app-arm64-v8a-optimized.apk
 ```
 
 The optimized local build uses the debug signing key and produces separate APKs for ARM64, 32-bit ARM, and x86-64. Install the APK for your device’s CPU architecture.
 
+The current Android application ID is `com.pulsetube`. Android treats it as a separate app from the previous `com.chandan.pulsetube` ID, so its private database, settings, and cookies do not transfer. Keep the previous app installed until you have confirmed the new installation; shared downloads remain in their chosen storage location.
+
+## Privacy and issue reporting
+
+Cookies, download records, and settings stay on the device. PulseTube does not upload diagnostics or collect GitHub credentials. In **Settings → Contact the developer → Report an issue**, PulseTube opens the repository's issue form in your browser. Sign in to GitHub there, describe the issue yourself, and submit it when you are ready. No report is assembled or submitted in the background.
+
+The yt-dlp executable is bundled with the signed app. PulseTube compares its installed file to the packaged resource using SHA-256 before initialization and replaces an unexpected runtime copy with the bundled one. There is no separate executable download/update channel; extractor updates ship inside signed PulseTube releases.
+
 ## GitHub app updates
 
-Open **Settings → App updates → Check for updates**. PulseTube checks the latest public GitHub release, chooses the APK for the device, and downloads it if its version code is newer. It verifies the package name and signing certificate before offering to open Android's installer. The yt-dlp **Update** button updates the extractor separately.
+Open **Settings → App updates → Check for updates**. PulseTube checks the latest public GitHub release, chooses the APK for the device, and downloads it if its version code is newer. It verifies the package name and signing certificate before offering to open Android's installer. yt-dlp updates ship inside those signed app releases.
 
 ```mermaid
 flowchart TD
@@ -184,4 +199,8 @@ flowchart TD
     Validate -->|Verification failed| Fail["Show an update error"]
 ```
 
-The [release workflow](.github/workflows/release.yml) publishes the three signed APKs when a matching version tag such as `v1.1.1` is pushed. Set the repository secrets `PULSETUBE_KEYSTORE_B64`, `PULSETUBE_STORE_PASSWORD`, `PULSETUBE_KEY_ALIAS`, and `PULSETUBE_KEY_PASSWORD` before publishing. Increment `versionCode` for each update and keep the same app-signing key across releases. Android can update a local build in place when its signing certificate matches the release certificate.
+The [release workflow](.github/workflows/release.yml) builds three ABI APKs when a matching version tag such as `v1.1.3` is pushed. It requires these GitHub repository secrets: `PULSETUBE_KEYSTORE_B64`, `PULSETUBE_STORE_PASSWORD`, `PULSETUBE_KEY_ALIAS`, and `PULSETUBE_KEY_PASSWORD`. Set the public repository variable `PULSETUBE_SIGNING_CERT_SHA256` to the permanent certificate fingerprint. The workflow checks 16 KB ZIP alignment, v2/v3 APK signatures, and the expected certificate, then publishes `SHA256SUMS` beside the APKs. Keep two protected backups of the release keystore and never commit it.
+
+The `debug` build uses `com.pulsetube.debug`; `mediaTest` uses `com.pulsetube.mediatest`. The local optimized build keeps the production ID `com.pulsetube` but uses the Android debug certificate for device testing. **Do not publish that optimized build.** The `release` build uses the permanent production key. Android will reject an update if the installed package has a different signing certificate; changing the test-installed debug certificate to the production certificate requires a planned migration before uninstalling, because uninstalling removes PulseTube's private data. Increment `versionCode` for each release.
+
+Before distributing outside Google Play, register the verified developer identity, `com.pulsetube` package, and signing certificate in Android Developer Console when applicable. This is separate from Play Protect malware verdicts.

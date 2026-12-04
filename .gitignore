@@ -19,3 +19,7 @@ release/
 app/build/
 app/release/
 *~
+*.jks
+*.keystore
+*.p12
+*.pfx

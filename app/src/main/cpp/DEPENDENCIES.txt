@@ -1,0 +1,5 @@
+FFmpeg 8.1.4 source SHA-256: 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+NDK: 29.0.14206865
+ABIs: arm64-v8a armeabi-v7a x86_64
+libwebp 1.6.0 source SHA-256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+libwebp 1.6.0 source SHA-256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
