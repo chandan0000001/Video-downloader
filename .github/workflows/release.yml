@@ -46,7 +46,7 @@ jobs:
           umask 077
           printf '%s' "$PULSETUBE_KEYSTORE_B64" | base64 --decode > "$PULSETUBE_KEYSTORE"
           unset PULSETUBE_KEYSTORE_B64
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          ./gradlew --no-daemon app:testMediaTestUnitTest app:assembleRelease
 
       - name: Name and verify release assets
         run: |
