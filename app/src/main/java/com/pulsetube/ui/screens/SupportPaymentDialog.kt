@@ -19,7 +19,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,17 +33,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pulsetube.R
 import com.pulsetube.ui.components.GlassButton
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun SupportPaymentDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var offerPaymentApp by remember { mutableStateOf(false) }
     var paymentAppUnavailable by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(5_000L)
-        offerPaymentApp = true
-    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -70,26 +63,22 @@ internal fun SupportPaymentDialog(onDismiss: () -> Unit) {
                     )
                     Text(
                         if (paymentAppUnavailable) "No UPI app is available. You can scan the QR code from another device."
-                        else "Scan the QR code with your payment app.",
+                        else "Scan the QR code or pay with a UPI app.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (offerPaymentApp && !paymentAppUnavailable) {
+                    if (!paymentAppUnavailable) {
                         GlassButton(onClick = {
                             val payment = Intent(
                                 Intent.ACTION_VIEW,
                                 Uri.parse(context.getString(R.string.support_payment_uri))
                             )
-                            if (payment.resolveActivity(context.packageManager) == null) {
+                            try {
+                                context.startActivity(Intent.createChooser(payment, "Pay with a UPI app"))
+                            } catch (_: ActivityNotFoundException) {
                                 paymentAppUnavailable = true
-                            } else {
-                                try {
-                                    context.startActivity(Intent.createChooser(payment, "Open in a UPI app"))
-                                } catch (_: ActivityNotFoundException) {
-                                    paymentAppUnavailable = true
-                                }
                             }
                         }) {
-                            Text("Open payment app")
+                            Text("Pay now")
                         }
                     }
                     TextButton(onClick = onDismiss) { Text("Done") }
