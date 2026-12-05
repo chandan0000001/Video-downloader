@@ -4,16 +4,16 @@
 
 PulseTube is a native Android downloader for YouTube, YouTube Music, Instagram, and X. It uses Kotlin, Jetpack Compose, NewPipe, yt-dlp, and FFmpeg. The phone downloads and processes the media. Public X previews can use the FxTwitter and VxTwitter metadata services.
 
-## Download PulseTube 1.1.3
+## Download PulseTube 1.1.4
 
 GitHub Actions release publishing is temporarily unavailable because GitHub has locked the account due to a billing issue. The production-signed APKs are available directly from this repository while that is resolved. Choose the APK for your device's CPU architecture:
 
-- [ARM64 APK](downloads/v1.1.3/pulsetube-arm64-v8a-1.1.3.apk)
-- [32-bit ARM APK](downloads/v1.1.3/pulsetube-armeabi-v7a-1.1.3.apk)
-- [x86-64 APK](downloads/v1.1.3/pulsetube-x86_64-1.1.3.apk)
-- [SHA-256 checksums](downloads/v1.1.3/SHA256SUMS)
+- [ARM64 APK](downloads/v1.1.4/pulsetube-arm64-v8a-1.1.4.apk)
+- [32-bit ARM APK](downloads/v1.1.4/pulsetube-armeabi-v7a-1.1.4.apk)
+- [x86-64 APK](downloads/v1.1.4/pulsetube-x86_64-1.1.4.apk)
+- [SHA-256 checksums](downloads/v1.1.4/SHA256SUMS)
 
-Download and verify the checksum before installing. Android may ask you to allow installation from the browser or file manager you used. This is a sideloaded APK, so install only if you trust this project.
+Download and verify the checksum before installing. Android may ask you to allow installation from the browser or file manager you used. This is a sideloaded APK, so install only if you trust this project. This version also makes **Pay now** available immediately in the Support QR dialog; choosing it opens Android’s UPI app chooser without a five-second wait.
 
 - Paste or share a supported link to pick video quality, audio format, playlist entries, or Instagram and X post items.
 - Public links usually start without sign-in. For account-restricted media, sign in within PulseTube or import cookies for an account that can access the content. Saved Netscape cookie jars are AES-GCM encrypted with an Android Keystore key. yt-dlp receives a short-lived plaintext copy in app-private cache only while it runs; it is deleted when the operation ends and stale copies are cleared at next launch.
